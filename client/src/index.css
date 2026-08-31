@@ -1,0 +1,37 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: 'Almarai', system-ui, sans-serif;
+  }
+  h1, h2, h3, h4, .font-display {
+    font-family: 'Cairo', system-ui, sans-serif;
+  }
+  body {
+    background-color: #FAF7F0;
+    color: #22262B;
+  }
+}
+
+@layer components {
+  .osrty-card {
+    @apply bg-white rounded-card shadow-sm border border-black/5 p-5;
+  }
+  .osrty-btn-primary {
+    @apply bg-deepblue text-white font-display font-semibold rounded-xl px-5 py-2.5 hover:bg-deepblue-dark transition-colors disabled:opacity-50 disabled:cursor-not-allowed;
+  }
+  .osrty-btn-gold {
+    @apply bg-gold text-deepblue-dark font-display font-semibold rounded-xl px-5 py-2.5 hover:bg-gold-light transition-colors disabled:opacity-50;
+  }
+  .osrty-btn-outline {
+    @apply border border-deepblue text-deepblue font-display font-semibold rounded-xl px-5 py-2.5 hover:bg-deepblue/5 transition-colors;
+  }
+  .osrty-input {
+    @apply w-full border border-black/10 rounded-xl px-4 py-2.5 bg-white focus:outline-none focus:ring-2 focus:ring-gold/60 focus:border-gold;
+  }
+  .osrty-label {
+    @apply block text-sm font-medium text-ink/70 mb-1;
+  }
+}
