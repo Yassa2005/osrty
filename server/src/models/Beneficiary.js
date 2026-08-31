@@ -14,7 +14,7 @@ const beneficiarySchema = new mongoose.Schema(
     faculty: { type: String },
     academicYear: { type: String },
     address: { type: String },
-  gender: { type: String, enum: ['MALE', 'FEMALE'], default: undefined },
+    gender: { type: String, enum: ['MALE', 'FEMALE'] },
     emergencyContact: { type: String },
     notes: { type: String },
     profileImageUrl: { type: String },

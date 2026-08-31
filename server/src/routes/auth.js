@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 const validator = require('validator');
 
 const User = require('../models/User');
+const Family = require('../models/Family');
 const FamilyRegistrationRequest = require('../models/FamilyRegistrationRequest');
 const AdminRequest = require('../models/AdminRequest');
 const PasswordRecoveryRequest = require('../models/PasswordRecoveryRequest');
@@ -10,6 +11,15 @@ const { signAuthToken, generateOpaqueToken, hashOpaqueToken } = require('../util
 const { sendEmail } = require('../utils/email');
 const { logAudit } = require('../middleware/audit');
 const { requireAuth } = require('../middleware/auth');
+
+// Attaches the family's name to a serialized user object, so the frontend
+// navbar can show it without a second round-trip. Read-only convenience field.
+async function withFamilyName(user) {
+  const plain = user.toJSON ? user.toJSON() : user;
+  if (!user.family) return plain;
+  const family = await Family.findById(user.family).select('name');
+  return { ...plain, familyName: family ? family.name : null };
+}
 
 const router = express.Router();
 
@@ -51,14 +61,14 @@ router.post('/login', async (req, res, next) => {
     const token = signAuthToken(user);
     await logAudit(req, { action: 'auth.login', entityType: 'User', entityId: user._id });
 
-    res.json({ token, user });
+    res.json({ token, user: await withFamilyName(user) });
   } catch (err) {
     next(err);
   }
 });
 
-router.get('/me', requireAuth, (req, res) => {
-  res.json({ user: req.user });
+router.get('/me', requireAuth, async (req, res) => {
+  res.json({ user: await withFamilyName(req.user) });
 });
 
 // ---------- FAMILY REGISTRATION REQUEST ("طلب إنشاء أسرة") ----------

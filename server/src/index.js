@@ -1,5 +1,3 @@
-const dns = require("dns");
-dns.setServers(["1.1.1.1", "1.0.0.1"]);
 require('dotenv').config();
 
 const express = require('express');
@@ -25,6 +23,8 @@ const notificationsRoutes = require('./routes/notifications');
 const reportsRoutes = require('./routes/reports');
 const dashboardRoutes = require('./routes/dashboard');
 const familyYearsRoutes = require('./routes/familyYears');
+const familyRoutes = require('./routes/family');
+const profileRoutes = require('./routes/profile');
 
 const app = express();
 
@@ -57,6 +57,8 @@ app.use('/api/notifications', notificationsRoutes);
 app.use('/api/reports', reportsRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/family-years', familyYearsRoutes);
+app.use('/api/family', familyRoutes);
+app.use('/api/profile', profileRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

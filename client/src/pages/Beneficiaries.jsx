@@ -3,8 +3,18 @@ import { useAuth } from '../context/AuthContext.jsx';
 import api from '../api.js';
 
 const initialForm = {
-  fullName: '', nationalId: '', phone: '', dateOfBirth: '', university: '', faculty: '', academicYear: '', 
+  fullName: '', nationalId: '', phone: '', dateOfBirth: '', university: '', faculty: '', academicYear: '', gender: '',
 };
+
+// Optional fields: an empty string means "not provided" and should never be
+// sent to the API (e.g. gender has a strict MALE/FEMALE enum server-side).
+function toPayload(form) {
+  const payload = {};
+  for (const [key, value] of Object.entries(form)) {
+    payload[key] = value === '' ? undefined : value;
+  }
+  return payload;
+}
 
 export default function Beneficiaries() {
   const { user } = useAuth();
@@ -28,7 +38,7 @@ export default function Beneficiaries() {
     setWarning('');
     setBusy(true);
     try {
-      const res = await api.post('/beneficiaries', form);
+      const res = await api.post('/beneficiaries', toPayload(form));
       if (res.data.warning) setWarning(res.data.warning);
       setForm(initialForm);
       load();
@@ -71,6 +81,11 @@ export default function Beneficiaries() {
         <input className="osrty-input" type="date" required value={form.dateOfBirth} onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })} />
         <input className="osrty-input" placeholder="الجامعة (اختياري)" value={form.university} onChange={(e) => setForm({ ...form, university: e.target.value })} />
         <input className="osrty-input" placeholder="الكلية (اختياري)" value={form.faculty} onChange={(e) => setForm({ ...form, faculty: e.target.value })} />
+        <select className="osrty-input" value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })}>
+          <option value="">النوع (اختياري)</option>
+          <option value="MALE">ذكر</option>
+          <option value="FEMALE">أنثى</option>
+        </select>
         {error && <p className="text-burgundy text-sm sm:col-span-2">{error}</p>}
         {warning && <p className="text-gold-light bg-deepblue text-sm sm:col-span-2 px-3 py-2 rounded-lg">{warning}</p>}
         <button className="osrty-btn-primary sm:col-span-2" disabled={busy}>{busy ? '...' : 'إضافة'}</button>

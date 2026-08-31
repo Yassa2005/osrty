@@ -41,6 +41,8 @@ router.post('/', requireRole('FAMILY_SERVANT'), async (req, res, next) => {
     if (!fullName || !nationalId || !phone || !dateOfBirth) {
       return res.status(400).json({ error: 'Missing required beneficiary fields.', errorAr: 'يرجى إكمال البيانات المطلوبة للمخدوم.' });
     }
+    // gender is optional - never let an empty string reach the schema's enum validator.
+    const cleanGender = gender || undefined;
 
     const family = await Family.findById(req.user.family);
     if (!family || !family.currentFamilyYear) {
@@ -53,7 +55,7 @@ router.post('/', requireRole('FAMILY_SERVANT'), async (req, res, next) => {
     if (!beneficiary) {
       beneficiary = await Beneficiary.create({
         fullName, nationalId, phone, dateOfBirth,
-        university, faculty, academicYear, address, gender,
+        university, faculty, academicYear, address, gender: cleanGender,
         emergencyContact, notes, profileImageUrl,
         qrToken: newQrToken('BEN'),
       });
@@ -123,6 +125,8 @@ router.patch('/:id', requireRole('FAMILY_SERVANT'), async (req, res, next) => {
     for (const field of allowedFields) {
       if (req.body[field] !== undefined) updates[field] = req.body[field];
     }
+    // Same empty-string-vs-enum guard as on create.
+    if (updates.gender === '') delete updates.gender;
 
     const beneficiary = await Beneficiary.findByIdAndUpdate(req.params.id, updates, { new: true, runValidators: true });
 

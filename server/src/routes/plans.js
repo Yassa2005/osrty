@@ -11,15 +11,14 @@ router.use(requireAuth);
 
 const DAY_INDEX = { SUN: 0, MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5, SAT: 6 };
 
-// Generates every occurrence of `meetingDay` between startDate and endDate (inclusive).
+// Kept/exported for backward compatibility with any existing consumers.
 function generateMeetingDates(startDate, endDate, meetingDay) {
   const targetDow = DAY_INDEX[meetingDay];
+  if (targetDow === undefined) return [];
   const dates = [];
   const cursor = new Date(startDate);
-
   const diff = (targetDow - cursor.getDay() + 7) % 7;
   cursor.setDate(cursor.getDate() + diff);
-
   while (cursor <= endDate) {
     dates.push(new Date(cursor));
     cursor.setDate(cursor.getDate() + 7);
@@ -27,22 +26,54 @@ function generateMeetingDates(startDate, endDate, meetingDay) {
   return dates;
 }
 
+function familyIdFor(req) {
+  return req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN' ? req.query.familyId || req.user.family : req.user.family;
+}
+
+async function getPlanForSecretary(req, id) {
+  return MeetingPlan.findOne({ _id: id, family: req.user.family });
+}
+
 router.get('/', async (req, res, next) => {
   try {
-    const familyId = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN' ? req.query.familyId : req.user.family;
+    const familyId = familyIdFor(req);
     const plans = await MeetingPlan.find({ family: familyId }).sort({ createdAt: -1 });
-    res.json({ plans });
+    const planIds = plans.map((p) => p._id);
+    const counts = await Meeting.aggregate([
+      { $match: { plan: { $in: planIds } } },
+      { $group: { _id: '$plan', count: { $sum: 1 } } },
+    ]);
+    const countMap = new Map(counts.map((x) => [String(x._id), x.count]));
+    res.json({
+      plans: plans.map((p) => ({ ...p.toObject(), sessionCount: countMap.get(String(p._id)) || 0 })),
+    });
   } catch (err) {
     next(err);
   }
 });
 
-// Create a plan and auto-generate its meetings.
+router.get('/:id', async (req, res, next) => {
+  try {
+    const familyId = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN' ? req.query.familyId || req.user.family : req.user.family;
+    const plan = await MeetingPlan.findOne({ _id: req.params.id, family: familyId });
+    if (!plan) return res.status(404).json({ error: 'Plan not found.', errorAr: 'الخطة غير موجودة.' });
+
+    const sessions = await Meeting.find({ plan: plan._id })
+      .sort({ date: 1, createdAt: 1 })
+      .populate('responsibleServant', 'fullName');
+
+    res.json({ plan, sessions });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Create an EMPTY editable plan. Sessions are added manually afterwards.
 router.post('/', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
   try {
-    const { type, startDate, endDate, meetingDay, startTime, durationMinutes } = req.body;
-    if (!type || !startDate || !endDate || !meetingDay) {
-      return res.status(400).json({ error: 'type, startDate, endDate and meetingDay are required.' });
+    const { type, name, description, startDate, endDate, meetingDay } = req.body;
+    if (!type || !startDate || !endDate) {
+      return res.status(400).json({ error: 'type, startDate and endDate are required.' });
     }
 
     const family = await Family.findById(req.user.family);
@@ -52,38 +83,25 @@ router.post('/', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
 
     const start = new Date(startDate);
     const end = new Date(endDate);
-    if (end < start) {
-      return res.status(400).json({ error: 'endDate must be after startDate.' });
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) {
+      return res.status(400).json({ error: 'Invalid date range.' });
     }
 
     const plan = await MeetingPlan.create({
       family: family._id,
       familyYear: family.currentFamilyYear,
       type,
+      name: name || '',
+      description: description || '',
       startDate: start,
       endDate: end,
-      meetingDay,
+      meetingDay: meetingDay || undefined,
       status: 'DRAFT',
       createdBy: req.user._id,
     });
 
-    const dates = generateMeetingDates(start, end, meetingDay);
-    const meetings = await Meeting.insertMany(
-      dates.map((date) => ({
-        family: family._id,
-        familyYear: family.currentFamilyYear,
-        plan: plan._id,
-        date,
-        startTime: startTime || family.regularMeetingStartTime || '18:00',
-        durationMinutes: durationMinutes || family.regularMeetingDurationMinutes || 90,
-        location: family.usualLocation,
-        isManuallyAdded: false,
-      }))
-    );
-
-    await logAudit(req, { action: 'plan.create', entityType: 'MeetingPlan', entityId: plan._id, metadata: { meetingsGenerated: meetings.length } });
-
-    res.status(201).json({ plan, meetingsGenerated: meetings.length, meetings });
+    await logAudit(req, { action: 'plan.create', entityType: 'MeetingPlan', entityId: plan._id });
+    res.status(201).json({ plan, meetingsGenerated: 0, sessions: [] });
   } catch (err) {
     next(err);
   }
@@ -91,18 +109,146 @@ router.post('/', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
 
 router.patch('/:id', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
   try {
-    const plan = await MeetingPlan.findOne({ _id: req.params.id, family: req.user.family });
+    const plan = await getPlanForSecretary(req, req.params.id);
     if (!plan) return res.status(404).json({ error: 'Plan not found.' });
 
-    const allowed = ['status'];
+    const allowed = ['status', 'name', 'description', 'startDate', 'endDate', 'meetingDay'];
     for (const field of allowed) {
-      if (req.body[field] !== undefined) plan[field] = req.body[field];
+      if (req.body[field] !== undefined) plan[field] = req.body[field] || undefined;
     }
+
+    if (plan.endDate < plan.startDate) {
+      return res.status(400).json({ error: 'endDate must be after startDate.', errorAr: 'تاريخ النهاية يجب أن يكون بعد تاريخ البداية.' });
+    }
+
+    const outsideSessionCount = await Meeting.countDocuments({
+      plan: plan._id,
+      $or: [
+        { date: { $lt: plan.startDate } },
+        { date: { $gt: plan.endDate } },
+      ],
+    });
+    if (outsideSessionCount > 0) {
+      return res.status(400).json({
+        error: 'Plan dates cannot exclude existing sessions. Move or delete those sessions first.',
+        errorAr: 'لا يمكن تغيير حدود الخطة بما يُخرج أيامًا موجودة منها. انقل هذه الأيام أو احذفها أولًا.',
+      });
+    }
+
     await plan.save();
-
     await logAudit(req, { action: 'plan.update', entityType: 'MeetingPlan', entityId: plan._id });
-
     res.json({ plan });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Add a manual session to an existing plan at any date within the plan range.
+router.post('/:id/sessions', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
+  try {
+    const plan = await getPlanForSecretary(req, req.params.id);
+    if (!plan) return res.status(404).json({ error: 'Plan not found.' });
+
+    const family = await Family.findById(req.user.family);
+    const { date, startTime, durationMinutes } = req.body;
+    if (!date) return res.status(400).json({ error: 'date is required.' });
+
+    const sessionDate = new Date(date);
+    if (Number.isNaN(sessionDate.getTime())) return res.status(400).json({ error: 'Invalid date.', errorAr: 'تاريخ غير صالح.' });
+    if (sessionDate < plan.startDate || sessionDate > plan.endDate) {
+      return res.status(400).json({ error: 'Session date must be within the plan range.' });
+    }
+
+    const session = await Meeting.create({
+      ...req.body,
+      family: family._id,
+      familyYear: plan.familyYear,
+      plan: plan._id,
+      date: sessionDate,
+      startTime: startTime || family.regularMeetingStartTime || '18:00',
+      durationMinutes: durationMinutes || family.regularMeetingDurationMinutes || 90,
+      location: req.body.location ?? family.usualLocation,
+      isManuallyAdded: true,
+    });
+
+    await logAudit(req, { action: 'plan.session.create', entityType: 'Meeting', entityId: session._id, metadata: { planId: plan._id } });
+    res.status(201).json({ session: await session.populate('responsibleServant', 'fullName') });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.patch('/:id/sessions/:sessionId', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
+  try {
+    const plan = await getPlanForSecretary(req, req.params.id);
+    if (!plan) return res.status(404).json({ error: 'Plan not found.' });
+
+    const session = await Meeting.findOne({ _id: req.params.sessionId, plan: plan._id, family: req.user.family });
+    if (!session) return res.status(404).json({ error: 'Session not found.' });
+
+    const editable = [
+      'date', 'startTime', 'durationMinutes', 'title', 'topic', 'responsibleServant',
+      'location', 'description', 'plannedActivities', 'notes', 'spiritualGoal',
+      'serviceGoal', 'mainObjective', 'expectedOutcome', 'status',
+    ];
+
+    for (const field of editable) {
+      if (req.body[field] !== undefined) session[field] = req.body[field];
+    }
+
+    if (session.date < plan.startDate || session.date > plan.endDate) {
+      return res.status(400).json({ error: 'Session date must be within the plan range.' });
+    }
+
+    await session.save();
+    await logAudit(req, { action: 'plan.session.update', entityType: 'Meeting', entityId: session._id, metadata: { planId: plan._id } });
+    res.json({ session: await session.populate('responsibleServant', 'fullName') });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.delete('/:id/sessions/:sessionId', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
+  try {
+    const plan = await getPlanForSecretary(req, req.params.id);
+    if (!plan) return res.status(404).json({ error: 'Plan not found.' });
+
+    const session = await Meeting.findOne({ _id: req.params.sessionId, plan: plan._id, family: req.user.family });
+    if (!session) return res.status(404).json({ error: 'Session not found.' });
+
+    await session.deleteOne();
+    await logAudit(req, { action: 'plan.session.delete', entityType: 'Meeting', entityId: session._id, metadata: { planId: plan._id } });
+    res.json({ message: 'Session deleted.', messageAr: 'تم حذف اليوم من الخطة.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.post('/:id/sessions/:sessionId/duplicate', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
+  try {
+    const plan = await getPlanForSecretary(req, req.params.id);
+    if (!plan) return res.status(404).json({ error: 'Plan not found.' });
+
+    const source = await Meeting.findOne({ _id: req.params.sessionId, plan: plan._id, family: req.user.family }).lean();
+    if (!source) return res.status(404).json({ error: 'Session not found.' });
+
+    const requestedDate = req.body.date ? new Date(req.body.date) : new Date(source.date);
+    if (Number.isNaN(requestedDate.getTime()) || requestedDate < plan.startDate || requestedDate > plan.endDate) {
+      return res.status(400).json({ error: 'A valid new date within the plan range is required.' });
+    }
+
+    delete source._id;
+    delete source.createdAt;
+    delete source.updatedAt;
+    const duplicate = await Meeting.create({
+      ...source,
+      date: requestedDate,
+      isManuallyAdded: true,
+      title: source.title ? `${source.title} (نسخة)` : source.title,
+    });
+
+    await logAudit(req, { action: 'plan.session.duplicate', entityType: 'Meeting', entityId: duplicate._id, metadata: { planId: plan._id, sourceId: req.params.sessionId } });
+    res.status(201).json({ session: await duplicate.populate('responsibleServant', 'fullName') });
   } catch (err) {
     next(err);
   }

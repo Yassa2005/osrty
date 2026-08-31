@@ -1,5 +1,3 @@
-const dns = require("dns");
-dns.setServers(["1.1.1.1", "1.0.0.1"]);
 require('dotenv').config();
 const mongoose = require('mongoose');
 const { connectDB } = require('../config/db');
@@ -77,10 +75,13 @@ async function main() {
     usualLocation: 'قاعة مار مرقس - الكنيسة',
   });
 
+  const now = new Date();
+  const yearLabel = `${now.getFullYear()}/${now.getFullYear() + 1}`;
+
   const familyYear = await FamilyYear.create({
     family: family._id,
-    label: '2025/2026',
-    startDate: new Date('2025-09-01'),
+    label: yearLabel,
+    startDate: now,
     secretary: secretary._id,
     status: 'ACTIVE',
   });
@@ -153,8 +154,12 @@ async function main() {
   }
 
   // ---------- PLAN + MEETINGS ----------
-  const start = new Date('2025-09-05');
-  const end = new Date('2025-11-28');
+  // Dates are relative to whenever this script actually runs, so there is
+  // always at least one past meeting (for attendance/evaluation demo data)
+  // and several upcoming meetings (so "next meeting" widgets have data),
+  // regardless of what today's real date happens to be.
+  const start = new Date(now.getTime() - 21 * 24 * 60 * 60000);
+  const end = new Date(now.getTime() + 70 * 24 * 60 * 60000);
   const plan = await MeetingPlan.create({
     family: family._id,
     familyYear: familyYear._id,
@@ -178,6 +183,13 @@ async function main() {
       location: family.usualLocation,
       title: `اجتماع الأسرة - الأسبوع ${i + 1}`,
       topic: i === 0 ? 'بداية سنة الخدمة' : 'النمو الروحي والخدمة',
+      description: 'اجتماع أسبوعي يشمل صلاة، ترنيمة، عظة، ومناقشة جماعية.',
+      plannedActivities: ['صلاة العشية', 'ترنيمة افتتاحية', 'كلمة روحية', 'مناقشة جماعية', 'إعلانات'],
+      spiritualGoal: 'تعميق العلاقة الشخصية بالمسيح',
+      serviceGoal: 'تنمية روح الخدمة والعطاء بين الأعضاء',
+      mainObjective: 'بناء أسرة متماسكة روحيًا واجتماعيًا',
+      expectedOutcome: 'مشاركة فعّالة من كل الحضور في أنشطة الأسرة القادمة',
+      notes: 'يرجى الحضور قبل الموعد بـ 10 دقائق.',
       responsibleServant: servants[i % servants.length]._id,
       isManuallyAdded: false,
     }))
