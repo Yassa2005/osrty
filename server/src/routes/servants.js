@@ -96,15 +96,28 @@ router.post('/', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
       return res.status(400).json({ error: 'Missing required servant fields.', errorAr: 'يرجى إكمال بيانات الخادم.' });
     }
 
-    // RULE: a servant cannot be active in more than one family. Checked
-    // server-side by national ID, not just in the UI.
-    const existingUserByNationalId = await User.findOne({ nationalId });
-    if (existingUserByNationalId) {
-      const activeMembership = await FamilyMembership.findOne({ user: existingUserByNationalId._id, status: 'ACTIVE' });
+    // A servant identity is reusable after leaving a family, but never while an ACTIVE
+    // family membership still exists. Match by both national ID and email so a moved
+    // servant reuses the same User record instead of creating a duplicate account.
+    const normalizedEmail = email.trim().toLowerCase();
+    const existingByNationalId = await User.findOne({ nationalId });
+    const existingByEmail = await User.findOne({ email: normalizedEmail });
+
+    if (existingByNationalId && existingByEmail && String(existingByNationalId._id) !== String(existingByEmail._id)) {
+      return res.status(409).json({
+        error: 'National ID and email belong to different existing accounts.',
+        errorAr: 'الرقم القومي والبريد الإلكتروني مرتبطان بحسابين مختلفين بالفعل.',
+      });
+    }
+
+    const existingUser = existingByNationalId || existingByEmail;
+    if (existingUser) {
+      const activeMembership = await FamilyMembership.findOne({ user: existingUser._id, status: 'ACTIVE' });
       if (activeMembership) {
+        const activeFamily = await Family.findById(activeMembership.family).select('name');
         return res.status(409).json({
-          error: 'This national ID is already registered as an active servant in another family.',
-          errorAr: 'هذا الرقم القومي مسجل بالفعل لخادم في أسرة أخرى.',
+          error: `This servant is already active in ${activeFamily?.name || 'another family'}.`,
+          errorAr: `هذا الخادم مرتبط حاليًا بخدمة نشطة في ${activeFamily?.name || 'أسرة أخرى'}.`,
         });
       }
     }
@@ -114,14 +127,14 @@ router.post('/', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
       return res.status(400).json({ error: 'Family has no active service year.' });
     }
 
-    let servant = existingUserByNationalId;
+    let servant = existingUser;
     if (!servant) {
       servant = new User({
         fullName,
         nationalId,
         nationalIdImageUrl,
         phone,
-        email: email.toLowerCase(),
+        email: normalizedEmail,
         role: 'FAMILY_SERVANT',
         family: family._id,
         university,
@@ -135,17 +148,50 @@ router.post('/', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
       await servant.setPassword(generateOpaqueToken().raw); // temp random password, replaced on activation
       await servant.save();
     } else {
+      // Re-joining an existing account: attach it to the new family and require
+      // activation again so the new family's invitation flow remains explicit.
+      servant.fullName = fullName;
+      servant.phone = phone;
+      servant.email = normalizedEmail;
       servant.family = family._id;
+      servant.university = university;
+      servant.faculty = faculty;
+      servant.yearOrGrade = yearOrGrade;
+      servant.roleInFamily = roleInFamily;
+      servant.profileImageUrl = profileImageUrl;
+      servant.status = 'PENDING_ACTIVATION';
+      await servant.setPassword(generateOpaqueToken().raw);
       await servant.save();
     }
 
-    await FamilyMembership.create({
+    // If the servant is rejoining the same family/year after a previous removal,
+    // reuse that inactive membership instead of violating the unique index.
+    const existingInactiveMembership = await FamilyMembership.findOne({
       user: servant._id,
       family: family._id,
       familyYear: family.currentFamilyYear,
-      roleInFamily: 'SERVANT',
-      status: 'ACTIVE',
     });
+    if (existingInactiveMembership) {
+      existingInactiveMembership.status = 'ACTIVE';
+      existingInactiveMembership.deactivatedAt = undefined;
+      existingInactiveMembership.joinedAt = new Date();
+      await existingInactiveMembership.save();
+    } else {
+      await FamilyMembership.create({
+        user: servant._id,
+        family: family._id,
+        familyYear: family.currentFamilyYear,
+        roleInFamily: 'SERVANT',
+        status: 'ACTIVE',
+      });
+    }
+
+    await FamilyMembership.findOneAndUpdate({
+      user: servant._id,
+      status: 'ACTIVE',
+      family: { $ne: family._id },
+    }, { $set: { status: 'INACTIVE', deactivatedAt: new Date() } });
+
 
     // Activation flow: servant sets their own password via emailed link.
     let emailSent = false;

@@ -95,7 +95,8 @@ router.get('/:id', async (req, res, next) => {
 
     const sessions = await Meeting.find({ plan: plan._id })
       .sort({ date: 1, createdAt: 1 })
-      .populate('responsibleServant', 'fullName');
+      .populate('responsibleServant', 'fullName')
+      .populate('planB.responsibleServant', 'fullName');
 
     res.json({ plan, sessions });
   } catch (err) {
@@ -296,7 +297,7 @@ router.patch('/:id/sessions/:sessionId', requireRole('FAMILY_SECRETARY'), async 
     const editable = [
       'date', 'startTime', 'durationMinutes', 'title', 'topic', 'responsibleServant',
       'location', 'description', 'plannedActivities', 'notes', 'spiritualGoal',
-      'serviceGoal', 'mainObjective', 'expectedOutcome', 'status',
+      'serviceGoal', 'mainObjective', 'expectedOutcome', 'planB', 'status',
     ];
 
     for (const field of editable) {
@@ -309,7 +310,9 @@ router.patch('/:id/sessions/:sessionId', requireRole('FAMILY_SECRETARY'), async 
 
     await session.save();
     await logAudit(req, { action: 'plan.session.update', entityType: 'Meeting', entityId: session._id, metadata: { planId: plan._id } });
-    res.json({ session: await session.populate('responsibleServant', 'fullName') });
+    await session.populate('responsibleServant', 'fullName');
+    await session.populate('planB.responsibleServant', 'fullName');
+    res.json({ session });
   } catch (err) {
     next(err);
   }
@@ -355,7 +358,9 @@ router.post('/:id/sessions/:sessionId/duplicate', requireRole('FAMILY_SECRETARY'
     });
 
     await logAudit(req, { action: 'plan.session.duplicate', entityType: 'Meeting', entityId: duplicate._id, metadata: { planId: plan._id, sourceId: req.params.sessionId } });
-    res.status(201).json({ session: await duplicate.populate('responsibleServant', 'fullName') });
+    await duplicate.populate('responsibleServant', 'fullName');
+    await duplicate.populate('planB.responsibleServant', 'fullName');
+    res.status(201).json({ session: duplicate });
   } catch (err) {
     next(err);
   }

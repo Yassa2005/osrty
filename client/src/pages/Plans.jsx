@@ -40,6 +40,7 @@ const blankSession = {
   serviceGoal: '',
   mainObjective: '',
   expectedOutcome: '',
+  planB: null,
 };
 
 function toDateInput(value) {
@@ -68,6 +69,25 @@ function sessionToForm(session) {
     date: toDateInput(session.date),
     responsibleServant: session.responsibleServant?._id || session.responsibleServant || '',
     plannedActivities: session.plannedActivities?.length ? [...session.plannedActivities] : [''],
+    planB: normalizePlanB(session.planB),
+  };
+}
+
+function emptyPlanB() {
+  return {
+    title: '', topic: '', description: '', location: '',
+    responsibleServant: '', plannedActivities: [''], notes: '',
+    spiritualGoal: '', serviceGoal: '', mainObjective: '', expectedOutcome: '',
+  };
+}
+
+function normalizePlanB(planB) {
+  if (!planB) return null;
+  return {
+    ...emptyPlanB(),
+    ...planB,
+    responsibleServant: planB.responsibleServant?._id || planB.responsibleServant || '',
+    plannedActivities: planB.plannedActivities?.length ? [...planB.plannedActivities] : [''],
   };
 }
 
@@ -80,6 +100,7 @@ export default function Plans() {
   const [familySettings, setFamilySettings] = useState(null);
   const [planForm, setPlanForm] = useState(blankPlan);
   const [sessionForm, setSessionForm] = useState(blankSession);
+  const [hasPlanB, setHasPlanB] = useState(false);
   const [editingPlanId, setEditingPlanId] = useState(null);
   const [editingSessionId, setEditingSessionId] = useState(null);
   const [error, setError] = useState('');
@@ -246,6 +267,7 @@ export default function Plans() {
 
   function startAddSession() {
     setEditingSessionId(null);
+    setHasPlanB(false);
     setSessionForm({ ...blankSession, date: selectedPlan?.startDate ? toDateInput(selectedPlan.startDate) : '' });
     setError('');
     setNotice('');
@@ -253,7 +275,9 @@ export default function Plans() {
 
   function startEditSession(session) {
     setEditingSessionId(session._id);
-    setSessionForm(sessionToForm(session));
+    const form = sessionToForm(session);
+    setHasPlanB(Boolean(form.planB));
+    setSessionForm(form);
     setError('');
     setNotice('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -287,6 +311,11 @@ export default function Plans() {
         plannedActivities: sessionForm.plannedActivities.map((x) => x.trim()).filter(Boolean),
         responsibleServant: sessionForm.responsibleServant || undefined,
         durationMinutes: Number(sessionForm.durationMinutes),
+        planB: hasPlanB ? {
+          ...sessionForm.planB,
+          responsibleServant: sessionForm.planB?.responsibleServant || undefined,
+          plannedActivities: (sessionForm.planB?.plannedActivities || []).map((x) => x.trim()).filter(Boolean),
+        } : null,
       };
       if (editingSessionId) {
         await api.patch(`/plans/${selectedPlanId}/sessions/${editingSessionId}`, payload);
@@ -296,6 +325,7 @@ export default function Plans() {
         setNotice('تمت إضافة اليوم إلى الخطة.');
       }
       setEditingSessionId(null);
+      setHasPlanB(false);
       setSessionForm(blankSession);
       await loadPlan(selectedPlanId);
       await loadPlans();
@@ -462,7 +492,7 @@ export default function Plans() {
               <form onSubmit={saveSession} className="osrty-card space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <h3 className="font-display font-semibold text-deepblue">{editingSessionId ? 'تعديل اليوم' : 'إضافة يوم / جلسة'}</h3>
-                  {editingSessionId && <button type="button" className="osrty-btn-outline text-sm" onClick={() => { setEditingSessionId(null); setSessionForm(blankSession); }}>إلغاء التعديل</button>}
+                  {editingSessionId && <button type="button" className="osrty-btn-outline text-sm" onClick={() => { setEditingSessionId(null); setHasPlanB(false); setSessionForm(blankSession); }}>إلغاء التعديل</button>}
                 </div>
                 <div className="grid sm:grid-cols-2 gap-3">
                   <div><label className="osrty-label">التاريخ</label><input className="osrty-input" type="date" required min={selectedPlan?.startDate ? toDateInput(selectedPlan.startDate) : undefined} max={selectedPlan?.endDate ? toDateInput(selectedPlan.endDate) : undefined} value={sessionForm.date} onChange={(e) => setSessionForm({ ...sessionForm, date: e.target.value })} /></div>
@@ -475,6 +505,33 @@ export default function Plans() {
                 </div>
                 <textarea className="osrty-input" rows={3} placeholder="المحتوى / الوصف" value={sessionForm.description} onChange={(e) => setSessionForm({ ...sessionForm, description: e.target.value })} />
                 <textarea className="osrty-input" rows={2} placeholder="الهدف الرئيسي للجلسة" value={sessionForm.mainObjective} onChange={(e) => setSessionForm({ ...sessionForm, mainObjective: e.target.value })} />
+                <div className="rounded-2xl border border-gold/30 bg-gold/5 p-4 space-y-3">
+                  <label className="flex items-center gap-3 cursor-pointer">
+                    <input type="checkbox" checked={hasPlanB} onChange={(e) => setHasPlanB(e.target.checked)} />
+                    <span className="font-display font-semibold text-deepblue">إضافة Plan B لليوم</span>
+                  </label>
+                  <p className="text-xs text-ink/60">خطة بديلة لنفس اليوم، تُستخدم عند تعذر تنفيذ الخطة الأساسية أو حسب احتياج الخدمة.</p>
+                  {hasPlanB && (
+                    <div className="space-y-3 pt-2 border-t border-gold/20">
+                      <div className="grid sm:grid-cols-2 gap-3">
+                        <input className="osrty-input" placeholder="عنوان Plan B" value={sessionForm.planB?.title || ''} onChange={(e) => setSessionForm({ ...sessionForm, planB: { ...emptyPlanB(), ...(sessionForm.planB || {}), title: e.target.value } })} />
+                        <input className="osrty-input" placeholder="موضوع Plan B" value={sessionForm.planB?.topic || ''} onChange={(e) => setSessionForm({ ...sessionForm, planB: { ...emptyPlanB(), ...(sessionForm.planB || {}), topic: e.target.value } })} />
+                        <select className="osrty-input" value={sessionForm.planB?.responsibleServant || ''} onChange={(e) => setSessionForm({ ...sessionForm, planB: { ...emptyPlanB(), ...(sessionForm.planB || {}), responsibleServant: e.target.value } })}>
+                          <option value="">مسؤول Plan B — بدون تحديد</option>
+                          {servants.map((s) => <option key={s._id} value={s._id}>{s.fullName}</option>)}
+                        </select>
+                        <input className="osrty-input" placeholder="مكان Plan B" value={sessionForm.planB?.location || ''} onChange={(e) => setSessionForm({ ...sessionForm, planB: { ...emptyPlanB(), ...(sessionForm.planB || {}), location: e.target.value } })} />
+                      </div>
+                      <textarea className="osrty-input" rows={2} placeholder="محتوى / وصف Plan B" value={sessionForm.planB?.description || ''} onChange={(e) => setSessionForm({ ...sessionForm, planB: { ...emptyPlanB(), ...(sessionForm.planB || {}), description: e.target.value } })} />
+                      <div className="grid sm:grid-cols-2 gap-3">
+                        <textarea className="osrty-input" rows={2} placeholder="الهدف الرئيسي لـPlan B" value={sessionForm.planB?.mainObjective || ''} onChange={(e) => setSessionForm({ ...sessionForm, planB: { ...emptyPlanB(), ...(sessionForm.planB || {}), mainObjective: e.target.value } })} />
+                        <textarea className="osrty-input" rows={2} placeholder="الهدف الروحي لـPlan B" value={sessionForm.planB?.spiritualGoal || ''} onChange={(e) => setSessionForm({ ...sessionForm, planB: { ...emptyPlanB(), ...(sessionForm.planB || {}), spiritualGoal: e.target.value } })} />
+                      </div>
+                      <textarea className="osrty-input" rows={2} placeholder="أنشطة Plan B (افصل بين الأنشطة بأسطر)" value={(sessionForm.planB?.plannedActivities || []).join('\n')} onChange={(e) => setSessionForm({ ...sessionForm, planB: { ...emptyPlanB(), ...(sessionForm.planB || {}), plannedActivities: e.target.value.split('\n') } })} />
+                      <textarea className="osrty-input" rows={2} placeholder="ملاحظات Plan B" value={sessionForm.planB?.notes || ''} onChange={(e) => setSessionForm({ ...sessionForm, planB: { ...emptyPlanB(), ...(sessionForm.planB || {}), notes: e.target.value } })} />
+                    </div>
+                  )}
+                </div>
                 <div className="space-y-2">
                   <div className="flex justify-between items-center"><label className="osrty-label mb-0">الأنشطة</label><button type="button" className="osrty-btn-outline text-sm" onClick={addActivity}>+ نشاط</button></div>
                   {sessionForm.plannedActivities.map((activity, index) => <div key={index} className="flex gap-2"><input className="osrty-input" value={activity} placeholder={`النشاط ${index + 1}`} onChange={(e) => updateActivity(index, e.target.value)} />{sessionForm.plannedActivities.length > 1 && <button type="button" className="osrty-btn-outline" onClick={() => removeActivity(index)}>حذف</button>}</div>)}
@@ -506,6 +563,12 @@ export default function Plans() {
                     {s.description && <p className="text-sm">{s.description}</p>}
                     {s.mainObjective && <p className="text-sm text-ink/70"><strong>الهدف:</strong> {s.mainObjective}</p>}
                     {s.plannedActivities?.length > 0 && <ul className="list-disc list-inside text-sm text-ink/80">{s.plannedActivities.map((a, i) => <li key={i}>{a}</li>)}</ul>}
+                    {s.planB && <div className="rounded-2xl border border-gold/30 bg-gold/5 p-3 mt-3">
+                      <p className="font-display font-semibold text-deepblue">Plan B{ s.planB.title ? ` — ${s.planB.title}` : '' }</p>
+                      {s.planB.topic && <p className="text-sm mt-1"><strong>الموضوع:</strong> {s.planB.topic}</p>}
+                      {s.planB.description && <p className="text-sm mt-1">{s.planB.description}</p>}
+                      {s.planB.responsibleServant && <p className="text-xs text-ink/60 mt-1"><strong>المسؤول:</strong> {s.planB.responsibleServant.fullName || s.planB.responsibleServant}</p>}
+                    </div>}
                   </div>
                 ))}
                 {sessions.length === 0 && <div className="osrty-card text-sm text-ink/50">الخطة فارغة حاليًا. أضف أول يوم بنفسك.</div>}

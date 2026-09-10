@@ -1,5 +1,22 @@
 const mongoose = require('mongoose');
 
+const planBSessionSchema = new mongoose.Schema(
+  {
+    title: { type: String, default: '' },
+    topic: { type: String, default: '' },
+    description: { type: String, default: '' },
+    location: { type: String, default: '' },
+    responsibleServant: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    plannedActivities: [{ type: String }],
+    spiritualGoal: { type: String, default: '' },
+    serviceGoal: { type: String, default: '' },
+    mainObjective: { type: String, default: '' },
+    expectedOutcome: { type: String, default: '' },
+    notes: { type: String, default: '' },
+  },
+  { _id: false }
+);
+
 const meetingSchema = new mongoose.Schema(
   {
     family: { type: mongoose.Schema.Types.ObjectId, ref: 'Family', required: true, index: true },
@@ -23,6 +40,8 @@ const meetingSchema = new mongoose.Schema(
     serviceGoal: { type: String },
     mainObjective: { type: String },
     expectedOutcome: { type: String },
+    // Optional alternative program for the same meeting date.
+    planB: { type: planBSessionSchema, default: null },
 
     isManuallyAdded: { type: Boolean, default: false },
     status: { type: String, enum: ['SCHEDULED', 'COMPLETED', 'CANCELLED'], default: 'SCHEDULED' },
