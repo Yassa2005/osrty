@@ -43,16 +43,6 @@ async function issueActivationEmail(servant, family) {
   return activationLink;
 }
 
-async function buildActivationLinkForWhatsApp(servant) {
-  const pending = await PasswordRecoveryRequest.findOne({ user: servant._id, status: 'PENDING' }).sort({ createdAt: -1 });
-  if (!pending) return null;
-  // The raw token is intentionally not recoverable from its hash.
-  // A fresh token is issued for the explicit WhatsApp fallback.
-  const { raw, hash } = generateOpaqueToken();
-  await PasswordRecoveryRequest.updateOne({ _id: pending._id }, { tokenHash: hash, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60000) });
-  return `${process.env.CLIENT_URL}/activate?uid=${servant._id}&token=${raw}`;
-}
-
 const router = express.Router();
 router.use(requireAuth);
 
@@ -69,6 +59,26 @@ router.get('/', async (req, res, next) => {
       .sort({ createdAt: -1 });
 
     res.json({ servants: memberships.map((m) => ({ membership: m._id, roleInFamily: m.roleInFamily, ...m.user.toObject() })) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// View a servant profile - Secretary can view servants in their family; the servant can view self; Admins can view any servant.
+router.get('/:id/profile', async (req, res, next) => {
+  try {
+    const servant = await User.findOne({ _id: req.params.id, role: 'FAMILY_SERVANT' }).select('-passwordHash -nationalIdImageUrl');
+    if (!servant) return res.status(404).json({ error: 'Servant not found.', errorAr: 'الخادم غير موجود.' });
+
+    const isSelf = String(servant._id) === String(req.user._id);
+    const isOwnSecretary = req.user.role === 'FAMILY_SECRETARY' && String(servant.family) === String(req.user.family);
+    const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
+    if (!isSelf && !isOwnSecretary && !isAdmin) return res.status(403).json({ error: 'Not permitted.', errorAr: 'لا تملك صلاحية عرض هذا الملف.' });
+
+    const family = await Family.findById(servant.family).select('name church regularMeetingDay regularMeetingStartTime');
+    const membership = await FamilyMembership.findOne({ user: servant._id, family: servant.family }).sort({ createdAt: -1 });
+
+    res.json({ servant, family, membership });
   } catch (err) {
     next(err);
   }
@@ -141,8 +151,7 @@ router.post('/', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
     let emailSent = false;
     let emailWarning = '';
     try {
-      const activationLink = await issueActivationEmail(servant, family);
-      servant.__activationLink = activationLink;
+      await issueActivationEmail(servant, family);
       emailSent = true;
     } catch (emailErr) {
       console.error('[osrty-api] servant activation email failed:', emailErr.message);
@@ -158,8 +167,7 @@ router.post('/', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
 
     await logAudit(req, { action: 'servant.add', entityType: 'User', entityId: servant._id, metadata: { familyId: family._id } });
 
-    res.status(201).json({ message: emailSent ? 'Servant added. Activation email sent.' : 'Servant added, but activation email was not sent.', messageAr: emailSent ? 'تمت إضافة الخادم وإرسال رابط التفعيل بالبريد الإلكتروني.' : emailWarning, emailSent, activationLink: servant.__activationLink || await buildActivationLinkForWhatsApp(servant), servant });
-    delete servant.__activationLink;
+    res.status(201).json({ message: emailSent ? 'Servant added. Activation email sent.' : 'Servant added, but activation email was not sent.', messageAr: emailSent ? 'تمت إضافة الخادم وإرسال رابط التفعيل بالبريد الإلكتروني.' : emailWarning, emailSent, servant });
   } catch (err) {
     next(err);
   }
@@ -180,7 +188,7 @@ router.post('/:id/resend-activation', requireRole('FAMILY_SECRETARY'), async (re
     const family = await Family.findById(req.user.family);
     if (!family) return res.status(400).json({ error: 'Family not found.' });
 
-    const activationLink = await issueActivationEmail(servant, family);
+    await issueActivationEmail(servant, family);
     await Notification.create({
       user: servant._id,
       type: 'SERVANT_ACCOUNT_ACTIVATION_RESENT',
@@ -188,7 +196,7 @@ router.post('/:id/resend-activation', requireRole('FAMILY_SECRETARY'), async (re
       body: 'A new account activation link was sent to your email.',
     });
     await logAudit(req, { action: 'servant.activation_resend', entityType: 'User', entityId: servant._id, metadata: { familyId: family._id } });
-    res.json({ message: 'Activation email sent again.', messageAr: 'تم إعادة إرسال رابط تفعيل الحساب.', activationLink });
+    res.json({ message: 'Activation email sent again.', messageAr: 'تم إعادة إرسال رابط تفعيل الحساب.' });
   } catch (err) {
     next(err);
   }
@@ -217,6 +225,39 @@ router.patch('/:id/deactivate', requireRole('FAMILY_SECRETARY'), async (req, res
     await logAudit(req, { action: 'servant.deactivate', entityType: 'User', entityId: req.params.id });
 
     res.json({ message: 'Servant deactivated. Historical records are preserved.', messageAr: 'تم إيقاف الخادم مع الحفاظ على سجله السابق.' });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Remove a servant from the current family service. We keep the user record/history and deactivate the membership.
+router.delete('/:id', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
+  try {
+    const membership = await FamilyMembership.findOne({
+      user: req.params.id,
+      family: req.user.family,
+      status: { $in: ['ACTIVE', 'INACTIVE'] },
+    });
+    if (!membership) return res.status(404).json({ error: 'Servant membership not found.', errorAr: 'الخادم غير موجود في أسرتك.' });
+
+    membership.status = 'INACTIVE';
+    membership.deactivatedAt = new Date();
+    await membership.save();
+
+    const servant = await User.findOne({ _id: req.params.id, role: 'FAMILY_SERVANT', family: req.user.family });
+    if (servant) {
+      servant.status = 'INACTIVE';
+      await servant.save();
+    }
+
+    await logAudit(req, {
+      action: 'servant.remove_from_family',
+      entityType: 'User',
+      entityId: req.params.id,
+      metadata: { familyId: req.user.family },
+    });
+
+    res.json({ message: 'Servant removed from family service. Historical records are preserved.', messageAr: 'تمت إزالة الخادم من الخدمة مع الحفاظ على سجله السابق.' });
   } catch (err) {
     next(err);
   }

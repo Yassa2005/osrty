@@ -19,6 +19,7 @@ import { AdminsManagement, RecoveryManagement } from './pages/SuperAdminExtras.j
 import SecretaryDashboard from './pages/SecretaryDashboard.jsx';
 import ServantDashboard from './pages/ServantDashboard.jsx';
 import Servants from './pages/Servants.jsx';
+import ServantProfile from './pages/ServantProfile.jsx';
 import Beneficiaries from './pages/Beneficiaries.jsx';
 import Plans from './pages/Plans.jsx';
 import PlanViewer from './pages/PlanViewer.jsx';
@@ -78,6 +79,7 @@ export default function App() {
         {/* Family Secretary */}
         <Route path="/secretary" element={<ProtectedRoute roles={['FAMILY_SECRETARY']}><SecretaryDashboard /></ProtectedRoute>} />
         <Route path="/secretary/servants" element={<ProtectedRoute roles={['FAMILY_SECRETARY', 'FAMILY_SERVANT']}><Servants /></ProtectedRoute>} />
+        <Route path="/secretary/servants/:id" element={<ProtectedRoute roles={['FAMILY_SECRETARY', 'FAMILY_SERVANT', 'ADMIN', 'SUPER_ADMIN']}><ServantProfile /></ProtectedRoute>} />
         <Route path="/secretary/beneficiaries" element={<ProtectedRoute roles={['FAMILY_SECRETARY', 'FAMILY_SERVANT']}><Beneficiaries /></ProtectedRoute>} />
         <Route path="/secretary/plans" element={<ProtectedRoute roles={['FAMILY_SECRETARY']}><Plans /></ProtectedRoute>} />
         <Route path="/view-plans" element={<ProtectedRoute roles={['FAMILY_SECRETARY', 'FAMILY_SERVANT']}><PlanViewer /></ProtectedRoute>} />

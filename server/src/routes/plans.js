@@ -1,6 +1,7 @@
 const express = require('express');
 const MeetingPlan = require('../models/MeetingPlan');
 const Meeting = require('../models/Meeting');
+const Attendance = require('../models/Attendance');
 const Family = require('../models/Family');
 
 const { requireAuth, requireRole } = require('../middleware/auth');
@@ -10,15 +11,23 @@ const router = express.Router();
 router.use(requireAuth);
 
 const DAY_INDEX = { SUN: 0, MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5, SAT: 6 };
-const PLAN_MONTHS = { QUARTERLY: 3, HALF_YEAR: 6, ANNUAL: 12 };
 
-function inclusiveEndDate(startDate, type) {
-  const months = PLAN_MONTHS[type];
+function addCalendarMonths(date, months) {
+  const result = new Date(date);
+  const originalDay = result.getUTCDate();
+  result.setUTCDate(1);
+  result.setUTCMonth(result.getUTCMonth() + months);
+  const lastDay = new Date(Date.UTC(result.getUTCFullYear(), result.getUTCMonth() + 1, 0)).getUTCDate();
+  result.setUTCDate(Math.min(originalDay, lastDay));
+  return result;
+}
+
+function endDateForPlanType(startDate, type) {
+  const months = { QUARTERLY: 3, HALF_YEAR: 6, ANNUAL: 12 }[type];
   if (!months) return null;
-  const d = new Date(startDate);
-  d.setMonth(d.getMonth() + months);
-  d.setDate(d.getDate() - 1);
-  return d;
+  const endExclusive = addCalendarMonths(startDate, months);
+  endExclusive.setUTCDate(endExclusive.getUTCDate() - 1);
+  return endExclusive;
 }
 
 
@@ -98,8 +107,8 @@ router.get('/:id', async (req, res, next) => {
 router.post('/', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
   try {
     const { type, name, description, startDate, endDate, meetingDay, autoGenerate, startTime, durationMinutes } = req.body;
-    if (!type || !startDate || !endDate) {
-      return res.status(400).json({ error: 'type, startDate and endDate are required.' });
+    if (!type || !startDate) {
+      return res.status(400).json({ error: 'type and startDate are required.' });
     }
 
     const family = await Family.findById(req.user.family);
@@ -109,12 +118,17 @@ router.post('/', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
 
     const start = new Date(startDate);
     if (Number.isNaN(start.getTime())) {
-      return res.status(400).json({ error: 'Invalid startDate.', errorAr: 'تاريخ البداية غير صالح.' });
+      return res.status(400).json({ error: 'Invalid start date.', errorAr: 'تاريخ بداية غير صالح.' });
     }
-    const computedEnd = inclusiveEndDate(start, type);
-    const end = computedEnd || new Date(endDate);
-    if (Number.isNaN(end.getTime()) || end < start) {
-      return res.status(400).json({ error: 'Invalid date range.' });
+
+    let end;
+    if (endDate) {
+      end = new Date(endDate);
+    } else {
+      end = endDateForPlanType(start, type);
+    }
+    if (!end || Number.isNaN(end.getTime()) || end < start) {
+      return res.status(400).json({ error: 'A valid endDate is required for this planning mode.', errorAr: 'يجب إدخال تاريخ نهاية صالح لهذه الطريقة.' });
     }
     if (autoGenerate && DAY_INDEX[meetingDay] === undefined) {
       return res.status(400).json({ error: 'meetingDay is required for automatic planning.', errorAr: 'يجب اختيار يوم الاجتماع عند استخدام التخطيط التلقائي.' });
@@ -180,14 +194,9 @@ router.patch('/:id', requireRole('FAMILY_SECRETARY'), async (req, res, next) => 
     const plan = await getPlanForSecretary(req, req.params.id);
     if (!plan) return res.status(404).json({ error: 'Plan not found.' });
 
-    const allowed = ['status', 'name', 'description', 'startDate', 'meetingDay'];
+    const allowed = ['status', 'name', 'description', 'startDate', 'endDate', 'meetingDay'];
     for (const field of allowed) {
       if (req.body[field] !== undefined) plan[field] = req.body[field] || undefined;
-    }
-    if (req.body.startDate !== undefined || req.body.type !== undefined) {
-      const nextType = req.body.type || plan.type;
-      const derivedEnd = inclusiveEndDate(plan.startDate, nextType);
-      if (derivedEnd) plan.endDate = derivedEnd;
     }
 
     if (plan.endDate < plan.startDate) {
@@ -211,6 +220,31 @@ router.patch('/:id', requireRole('FAMILY_SECRETARY'), async (req, res, next) => 
     await plan.save();
     await logAudit(req, { action: 'plan.update', entityType: 'MeetingPlan', entityId: plan._id });
     res.json({ plan });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Delete a plan and its sessions - Secretary only. Historical plan data is explicitly removed by this action.
+router.delete('/:id', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
+  try {
+    const plan = await getPlanForSecretary(req, req.params.id);
+    if (!plan) return res.status(404).json({ error: 'Plan not found.', errorAr: 'الخطة غير موجودة.' });
+
+    const sessionIds = await Meeting.find({ plan: plan._id }).distinct('_id');
+    const sessionCount = sessionIds.length;
+    if (sessionIds.length) await Attendance.deleteMany({ meeting: { $in: sessionIds } });
+    await Meeting.deleteMany({ plan: plan._id });
+    await plan.deleteOne();
+
+    await logAudit(req, {
+      action: 'plan.delete',
+      entityType: 'MeetingPlan',
+      entityId: plan._id,
+      metadata: { sessionCount },
+    });
+
+    res.json({ message: 'Plan deleted.', messageAr: 'تم حذف الخطة وجميع أيامها.' });
   } catch (err) {
     next(err);
   }
