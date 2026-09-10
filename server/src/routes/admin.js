@@ -11,6 +11,11 @@ const PasswordRecoveryRequest = require('../models/PasswordRecoveryRequest');
 const Beneficiary = require('../models/Beneficiary');
 const AuditLog = require('../models/AuditLog');
 const Notification = require('../models/Notification');
+const Meeting = require('../models/Meeting');
+const MeetingPlan = require('../models/MeetingPlan');
+const Attendance = require('../models/Attendance');
+const BeneficiaryFamilyAssociation = require('../models/BeneficiaryFamilyAssociation');
+const LibraryItem = require('../models/LibraryItem');
 
 const { requireAuth, requireRole } = require('../middleware/auth');
 const { logAudit } = require('../middleware/audit');
@@ -241,8 +246,18 @@ router.patch('/admins/:id/deactivate', requireRole('SUPER_ADMIN'), async (req, r
 // ---------- FAMILIES (view, cross-family) ----------
 router.get('/families', async (req, res, next) => {
   try {
-    const families = await Family.find().sort({ createdAt: -1 }).populate('currentFamilyYear');
-    res.json({ families });
+    const families = await Family.find().sort({ createdAt: -1 }).populate('currentFamilyYear').lean();
+    const familyIds = families.map((f) => f._id);
+    const [secretaries, servantCounts, beneficiaryCounts, planCounts] = await Promise.all([
+      User.find({ family: { $in: familyIds }, role: 'FAMILY_SECRETARY', status: { $ne: 'ARCHIVED' } }).select('fullName email phone family').lean(),
+      FamilyMembership.aggregate([{ $match: { family: { $in: familyIds }, roleInFamily: 'SERVANT', status: 'ACTIVE' } }, { $group: { _id: '$family', count: { $sum: 1 } } }]),
+      BeneficiaryFamilyAssociation.aggregate([{ $match: { family: { $in: familyIds }, status: 'ACTIVE' } }, { $group: { _id: '$family', count: { $sum: 1 } } }]),
+      MeetingPlan.aggregate([{ $match: { family: { $in: familyIds } } }, { $group: { _id: '$family', count: { $sum: 1 } } }]),
+    ]);
+    const map = (rows) => new Map(rows.map((r) => [String(r._id), r.count]));
+    const servantMap = map(servantCounts); const beneficiaryMap = map(beneficiaryCounts); const planMap = map(planCounts);
+    const secretaryMap = new Map(secretaries.map((u) => [String(u.family), u]));
+    res.json({ families: families.map((f) => ({ ...f, secretary: secretaryMap.get(String(f._id)) || null, stats: { servants: servantMap.get(String(f._id)) || 0, beneficiaries: beneficiaryMap.get(String(f._id)) || 0, plans: planMap.get(String(f._id)) || 0 } })) });
   } catch (err) {
     next(err);
   }
@@ -259,6 +274,43 @@ router.get('/families/:id', async (req, res, next) => {
     ]);
 
     res.json({ family, stats: { servantCount, beneficiaryCount } });
+  } catch (err) {
+    next(err);
+  }
+});
+
+router.get('/families/:id/overview', async (req, res, next) => {
+  try {
+    const family = await Family.findById(req.params.id).populate('currentFamilyYear').lean();
+    if (!family) return res.status(404).json({ error: 'Family not found.', errorAr: 'الأسرة غير موجودة.' });
+
+    const [secretary, servants, associations, years, plans, meetings, attendance, library] = await Promise.all([
+      User.findOne({ family: family._id, role: 'FAMILY_SECRETARY' }).select('fullName email phone status role').lean(),
+      User.find({ family: family._id, role: 'FAMILY_SERVANT' }).select('fullName email phone status role roleInFamily university faculty yearOrGrade createdAt').sort({ createdAt: -1 }).lean(),
+      BeneficiaryFamilyAssociation.find({ family: family._id, status: 'ACTIVE' }).populate('beneficiary', 'fullName phone university faculty academicYear status').lean(),
+      FamilyYear.find({ family: family._id }).sort({ startDate: -1 }).lean(),
+      MeetingPlan.find({ family: family._id }).sort({ startDate: -1 }).limit(100).lean(),
+      Meeting.find({ family: family._id }).sort({ date: -1 }).limit(100).select('date title topic status familyYear plan responsibleServant').populate('responsibleServant', 'fullName').lean(),
+      Attendance.find({ family: family._id }).select('meeting subjectType meetingPresent prayerPresent scannedAt').lean(),
+      LibraryItem.find({ family: family._id }).sort({ createdAt: -1 }).limit(100).lean(),
+    ]);
+
+    const completedMeetings = meetings.filter((m) => m.status === 'COMPLETED').length;
+    const servantMeetings = attendance.filter((a) => a.subjectType === 'SERVANT');
+    const attendanceRate = servantMeetings.length ? servantMeetings.filter((a) => a.meetingPresent).length / servantMeetings.length : 0;
+
+    res.json({
+      family,
+      secretary,
+      servants,
+      beneficiaries: associations.map((a) => ({ ...(a.beneficiary || {}), associationStatus: a.status })),
+      years,
+      plans,
+      meetings,
+      reports: { completedMeetings, attendanceRecords: attendance.length, activePlans: plans.filter((p) => p.status === 'ACTIVE').length, attendanceRate },
+      library: { total: library.length, publicCount: library.filter((x) => x.visibility === 'PUBLIC').length, privateCount: library.filter((x) => x.visibility === 'FAMILY_ONLY').length },
+      stats: { activeServants: servants.filter((s) => s.status === 'ACTIVE').length, activeBeneficiaries: associations.length, plans: plans.length, meetings: meetings.length },
+    });
   } catch (err) {
     next(err);
   }

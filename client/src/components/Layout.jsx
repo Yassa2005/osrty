@@ -30,6 +30,7 @@ function useNavItems(t) {
     ],
     FAMILY_SECRETARY: [
       { to: '/secretary', label: t('dashboard') },
+      { to: '/library', label: t('library') },
       { to: '/family-profile', label: t('familyProfile') },
       { to: '/secretary/servants', label: t('servants') },
       { to: '/secretary/beneficiaries', label: t('beneficiaries') },
@@ -43,6 +44,7 @@ function useNavItems(t) {
     ],
     FAMILY_SERVANT: [
       { to: '/servant', label: t('dashboard') },
+      { to: '/library', label: t('library') },
       { to: '/family-profile', label: t('familyProfile') },
       { to: '/secretary/beneficiaries', label: t('beneficiaries') },
       { to: '/secretary/meetings', label: t('meetings') },
@@ -71,8 +73,8 @@ export default function Layout({ children }) {
       <header className="bg-deepblue text-white sticky top-0 z-10 shadow">
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
-            <Link to="/" className="font-display font-extrabold text-xl tracking-wide text-gold shrink-0">
-              osrty
+            <Link to="/" className="font-display font-extrabold text-xl tracking-wide text-gold shrink-0 inline-flex items-center gap-2">
+              <span className="text-gold/80 text-sm" aria-hidden="true">✝</span> osrty
             </Link>
             {user && (
               <div className="hidden sm:block min-w-0 border-r border-white/15 pr-3 mr-1">

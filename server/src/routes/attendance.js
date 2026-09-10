@@ -26,7 +26,7 @@ async function loadMeetingInWindow(meetingId) {
 }
 
 // ---------- BENEFICIARY ATTENDANCE (scanned by any active servant) ----------
-router.post('/beneficiary/scan', requireRole('FAMILY_SERVANT'), async (req, res, next) => {
+router.post('/beneficiary/scan', requireRole('FAMILY_SERVANT', 'FAMILY_SECRETARY'), async (req, res, next) => {
   try {
     const { meetingId, qrToken } = req.body;
     const { meeting, withinWindow, now } = await loadMeetingInWindow(meetingId);
@@ -83,7 +83,7 @@ router.post('/beneficiary/scan', requireRole('FAMILY_SERVANT'), async (req, res,
 });
 
 // Manual beneficiary attendance (QR unavailable), Secretary or authorized servant.
-router.post('/beneficiary/manual', requireRole('FAMILY_SERVANT'), async (req, res, next) => {
+router.post('/beneficiary/manual', requireRole('FAMILY_SERVANT', 'FAMILY_SECRETARY'), async (req, res, next) => {
   try {
     const { meetingId, beneficiaryId, notes } = req.body;
     const { meeting, now } = await loadMeetingInWindow(meetingId);

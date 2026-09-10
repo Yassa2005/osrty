@@ -11,6 +11,8 @@ import { Activate, ForgotPassword, ResetPassword } from './pages/AccountFlows.js
 
 import AdminDashboard from './pages/AdminDashboard.jsx';
 import { AdminFamilies, AdminLibrary, AdminAuditLog } from './pages/AdminExtras.jsx';
+import AdminFamilyDetails from './pages/AdminFamilyDetails.jsx';
+import Library from './pages/Library.jsx';
 import AdminReports from './pages/AdminReports.jsx';
 import { AdminsManagement, RecoveryManagement } from './pages/SuperAdminExtras.jsx';
 
@@ -61,10 +63,12 @@ export default function App() {
         {/* Shared across every logged-in role */}
         <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
         <Route path="/notifications" element={<ProtectedRoute><NotificationsCenter /></ProtectedRoute>} />
+        <Route path="/library" element={<ProtectedRoute roles={['FAMILY_SECRETARY', 'FAMILY_SERVANT']}><Library /></ProtectedRoute>} />
 
         {/* Admin / Super Admin */}
         <Route path="/admin" element={<ProtectedRoute roles={['ADMIN', 'SUPER_ADMIN']}><AdminDashboard /></ProtectedRoute>} />
         <Route path="/admin/families" element={<ProtectedRoute roles={['ADMIN', 'SUPER_ADMIN']}><AdminFamilies /></ProtectedRoute>} />
+        <Route path="/admin/families/:id" element={<ProtectedRoute roles={['ADMIN', 'SUPER_ADMIN']}><AdminFamilyDetails /></ProtectedRoute>} />
         <Route path="/admin/library" element={<ProtectedRoute roles={['ADMIN', 'SUPER_ADMIN']}><AdminLibrary /></ProtectedRoute>} />
         <Route path="/admin/reports" element={<ProtectedRoute roles={['ADMIN', 'SUPER_ADMIN']}><AdminReports /></ProtectedRoute>} />
         <Route path="/admin/audit" element={<ProtectedRoute roles={['SUPER_ADMIN']}><AdminAuditLog /></ProtectedRoute>} />
@@ -92,7 +96,7 @@ export default function App() {
         <Route path="/family-profile" element={<ProtectedRoute roles={['FAMILY_SECRETARY', 'FAMILY_SERVANT']}><FamilyProfile /></ProtectedRoute>} />
         <Route path="/reports" element={<ProtectedRoute roles={['FAMILY_SECRETARY', 'FAMILY_SERVANT']}><Reports /></ProtectedRoute>} />
 
-        <Route path="/scanner" element={<ProtectedRoute roles={['FAMILY_SERVANT']}><Scanner /></ProtectedRoute>} />
+        <Route path="/scanner" element={<ProtectedRoute roles={['FAMILY_SECRETARY', 'FAMILY_SERVANT']}><Scanner /></ProtectedRoute>} />
 
         <Route path="*" element={<Home />} />
       </Routes>

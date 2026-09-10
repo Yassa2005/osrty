@@ -11,6 +11,48 @@ const { newQrToken, renderQrDataUrl } = require('../utils/qr');
 const { generateOpaqueToken } = require('../utils/tokens');
 const PasswordRecoveryRequest = require('../models/PasswordRecoveryRequest');
 
+async function issueActivationEmail(servant, family) {
+  const { raw, hash } = generateOpaqueToken();
+  await PasswordRecoveryRequest.deleteMany({
+    user: servant._id,
+    status: 'PENDING',
+  });
+  await PasswordRecoveryRequest.create({
+    user: servant._id,
+    tokenHash: hash,
+    expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60000),
+    requiresApproval: false,
+    status: 'PENDING',
+  });
+
+  const activationLink = `${process.env.CLIENT_URL}/activate?uid=${servant._id}&token=${raw}`;
+  await sendEmail({
+    to: servant.email,
+    subject: 'OSRTY - تفعيل حساب الخادم',
+    text: `مرحبًا ${servant.fullName}\n\nتمت إضافتك كخادم في أسرة ${family.name}. أنشئ كلمة المرور الخاصة بك من الرابط التالي:\n${activationLink}\n\nالرابط صالح لمدة 7 أيام.`,
+    html: `
+      <div dir="rtl" style="font-family:Arial,sans-serif;line-height:1.7">
+        <h2>مرحبًا ${servant.fullName}</h2>
+        <p>تمت إضافتك كخادم في أسرة <strong>${family.name}</strong>.</p>
+        <p>اضغط على الزر التالي لإنشاء كلمة المرور وتفعيل حسابك:</p>
+        <p><a href="${activationLink}" style="display:inline-block;padding:10px 16px;background:#17324d;color:#fff;text-decoration:none;border-radius:8px">تفعيل الحساب</a></p>
+        <p style="color:#666">الرابط صالح لمدة 7 أيام.</p>
+      </div>
+    `,
+  });
+  return activationLink;
+}
+
+async function buildActivationLinkForWhatsApp(servant) {
+  const pending = await PasswordRecoveryRequest.findOne({ user: servant._id, status: 'PENDING' }).sort({ createdAt: -1 });
+  if (!pending) return null;
+  // The raw token is intentionally not recoverable from its hash.
+  // A fresh token is issued for the explicit WhatsApp fallback.
+  const { raw, hash } = generateOpaqueToken();
+  await PasswordRecoveryRequest.updateOne({ _id: pending._id }, { tokenHash: hash, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60000) });
+  return `${process.env.CLIENT_URL}/activate?uid=${servant._id}&token=${raw}`;
+}
+
 const router = express.Router();
 router.use(requireAuth);
 
@@ -96,20 +138,16 @@ router.post('/', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
     });
 
     // Activation flow: servant sets their own password via emailed link.
-    const { raw, hash } = generateOpaqueToken();
-    await PasswordRecoveryRequest.create({
-      user: servant._id,
-      tokenHash: hash,
-      expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60000),
-      requiresApproval: false,
-      status: 'PENDING',
-    });
-    const activationLink = `${process.env.CLIENT_URL}/activate?uid=${servant._id}&token=${raw}`;
-    await sendEmail({
-      to: servant.email,
-      subject: 'OSRTY - Activate your account',
-      text: `You were added as a servant in ${family.name}. Set your password here: ${activationLink}`,
-    });
+    let emailSent = false;
+    let emailWarning = '';
+    try {
+      const activationLink = await issueActivationEmail(servant, family);
+      servant.__activationLink = activationLink;
+      emailSent = true;
+    } catch (emailErr) {
+      console.error('[osrty-api] servant activation email failed:', emailErr.message);
+      emailWarning = 'تمت إضافة الخادم، لكن تعذر إرسال بريد التفعيل. استخدم زر إعادة إرسال التفعيل بعد ضبط خدمة البريد.';
+    }
 
     await Notification.create({
       user: servant._id,
@@ -120,7 +158,37 @@ router.post('/', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
 
     await logAudit(req, { action: 'servant.add', entityType: 'User', entityId: servant._id, metadata: { familyId: family._id } });
 
-    res.status(201).json({ message: 'Servant added. Activation email sent.', servant });
+    res.status(201).json({ message: emailSent ? 'Servant added. Activation email sent.' : 'Servant added, but activation email was not sent.', messageAr: emailSent ? 'تمت إضافة الخادم وإرسال رابط التفعيل بالبريد الإلكتروني.' : emailWarning, emailSent, activationLink: servant.__activationLink || await buildActivationLinkForWhatsApp(servant), servant });
+    delete servant.__activationLink;
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Resend activation link - Secretary only.
+router.post('/:id/resend-activation', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
+  try {
+    const servant = await User.findOne({
+      _id: req.params.id,
+      family: req.user.family,
+      role: 'FAMILY_SERVANT',
+    });
+    if (!servant) return res.status(404).json({ error: 'Servant not found.' });
+    if (servant.status === 'ACTIVE') {
+      return res.status(400).json({ error: 'This servant account is already active.', errorAr: 'حساب هذا الخادم مفعل بالفعل.' });
+    }
+    const family = await Family.findById(req.user.family);
+    if (!family) return res.status(400).json({ error: 'Family not found.' });
+
+    const activationLink = await issueActivationEmail(servant, family);
+    await Notification.create({
+      user: servant._id,
+      type: 'SERVANT_ACCOUNT_ACTIVATION_RESENT',
+      title: `Activation link resent for ${family.name}`,
+      body: 'A new account activation link was sent to your email.',
+    });
+    await logAudit(req, { action: 'servant.activation_resend', entityType: 'User', entityId: servant._id, metadata: { familyId: family._id } });
+    res.json({ message: 'Activation email sent again.', messageAr: 'تم إعادة إرسال رابط تفعيل الحساب.', activationLink });
   } catch (err) {
     next(err);
   }

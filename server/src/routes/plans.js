@@ -10,6 +10,32 @@ const router = express.Router();
 router.use(requireAuth);
 
 const DAY_INDEX = { SUN: 0, MON: 1, TUE: 2, WED: 3, THU: 4, FRI: 5, SAT: 6 };
+const PLAN_MONTHS = { QUARTERLY: 3, HALF_YEAR: 6, ANNUAL: 12 };
+
+function inclusiveEndDate(startDate, type) {
+  const months = PLAN_MONTHS[type];
+  if (!months) return null;
+  const d = new Date(startDate);
+  d.setMonth(d.getMonth() + months);
+  d.setDate(d.getDate() - 1);
+  return d;
+}
+
+
+function generateMeetingDatesUtc(startDate, endDate, meetingDay) {
+  const targetDow = DAY_INDEX[meetingDay];
+  if (targetDow === undefined) return [];
+  const cursor = new Date(startDate);
+  const end = new Date(endDate);
+  const diff = (targetDow - cursor.getUTCDay() + 7) % 7;
+  cursor.setUTCDate(cursor.getUTCDate() + diff);
+  const dates = [];
+  while (cursor <= end) {
+    dates.push(new Date(cursor));
+    cursor.setUTCDate(cursor.getUTCDate() + 7);
+  }
+  return dates;
+}
 
 // Kept/exported for backward compatibility with any existing consumers.
 function generateMeetingDates(startDate, endDate, meetingDay) {
@@ -71,7 +97,7 @@ router.get('/:id', async (req, res, next) => {
 // Create an EMPTY editable plan. Sessions are added manually afterwards.
 router.post('/', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
   try {
-    const { type, name, description, startDate, endDate, meetingDay } = req.body;
+    const { type, name, description, startDate, endDate, meetingDay, autoGenerate, startTime, durationMinutes } = req.body;
     if (!type || !startDate || !endDate) {
       return res.status(400).json({ error: 'type, startDate and endDate are required.' });
     }
@@ -82,9 +108,16 @@ router.post('/', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
     }
 
     const start = new Date(startDate);
-    const end = new Date(endDate);
-    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) {
+    if (Number.isNaN(start.getTime())) {
+      return res.status(400).json({ error: 'Invalid startDate.', errorAr: 'تاريخ البداية غير صالح.' });
+    }
+    const computedEnd = inclusiveEndDate(start, type);
+    const end = computedEnd || new Date(endDate);
+    if (Number.isNaN(end.getTime()) || end < start) {
       return res.status(400).json({ error: 'Invalid date range.' });
+    }
+    if (autoGenerate && DAY_INDEX[meetingDay] === undefined) {
+      return res.status(400).json({ error: 'meetingDay is required for automatic planning.', errorAr: 'يجب اختيار يوم الاجتماع عند استخدام التخطيط التلقائي.' });
     }
 
     const plan = await MeetingPlan.create({
@@ -100,8 +133,43 @@ router.post('/', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
       createdBy: req.user._id,
     });
 
-    await logAudit(req, { action: 'plan.create', entityType: 'MeetingPlan', entityId: plan._id });
-    res.status(201).json({ plan, meetingsGenerated: 0, sessions: [] });
+    let meetingsGenerated = 0;
+    if (autoGenerate) {
+      const familyStartTime = family.regularMeetingStartTime || '18:00';
+      const familyDuration = family.regularMeetingDurationMinutes || 90;
+      const dates = generateMeetingDatesUtc(start, end, meetingDay);
+      if (dates.length) {
+        const docs = dates.map((date) => ({
+          family: family._id,
+          familyYear: plan.familyYear,
+          plan: plan._id,
+          date,
+          startTime: startTime || familyStartTime,
+          durationMinutes: Number(durationMinutes) || familyDuration,
+          prayerWindowMinutes: 30,
+          title: '',
+          topic: '',
+          description: '',
+          plannedActivities: [],
+          notes: '',
+          spiritualGoal: '',
+          serviceGoal: '',
+          mainObjective: '',
+          expectedOutcome: '',
+          location: family.usualLocation || '',
+          isManuallyAdded: false,
+          status: 'SCHEDULED',
+        }));
+        const created = await Meeting.insertMany(docs);
+        meetingsGenerated = created.length;
+      }
+    }
+
+    await logAudit(req, {
+      action: 'plan.create', entityType: 'MeetingPlan', entityId: plan._id,
+      metadata: { autoGenerate: Boolean(autoGenerate), meetingDay: meetingDay || null, meetingsGenerated },
+    });
+    res.status(201).json({ plan, meetingsGenerated, sessions: [] });
   } catch (err) {
     next(err);
   }
@@ -112,9 +180,14 @@ router.patch('/:id', requireRole('FAMILY_SECRETARY'), async (req, res, next) => 
     const plan = await getPlanForSecretary(req, req.params.id);
     if (!plan) return res.status(404).json({ error: 'Plan not found.' });
 
-    const allowed = ['status', 'name', 'description', 'startDate', 'endDate', 'meetingDay'];
+    const allowed = ['status', 'name', 'description', 'startDate', 'meetingDay'];
     for (const field of allowed) {
       if (req.body[field] !== undefined) plan[field] = req.body[field] || undefined;
+    }
+    if (req.body.startDate !== undefined || req.body.type !== undefined) {
+      const nextType = req.body.type || plan.type;
+      const derivedEnd = inclusiveEndDate(plan.startDate, nextType);
+      if (derivedEnd) plan.endDate = derivedEnd;
     }
 
     if (plan.endDate < plan.startDate) {

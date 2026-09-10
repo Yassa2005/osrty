@@ -4,7 +4,8 @@ export default {
   theme: {
     extend: {
       colors: {
-        cream: '#FAF7F0',
+       cream: '#FAF7F0',
+parchment: '#F3EDE1',
         ink: '#22262B',
         deepblue: {
           DEFAULT: '#1F3A5F',

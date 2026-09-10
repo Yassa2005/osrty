@@ -6,75 +6,71 @@ export function AdminFamilies() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    api.get('/admin/families').then((res) => setFamilies(res.data.families)).catch((err) => setError(err.message));
+    api.get('/admin/families').then((res) => setFamilies(res.data.families || [])).catch((err) => setError(err.message));
   }, []);
 
   return (
-    <div>
-      <h1 className="font-display text-2xl font-bold text-deepblue mb-4">الأسر المسجلة</h1>
-      {error && <p className="text-burgundy">{error}</p>}
-      <div className="grid sm:grid-cols-2 gap-4">
+    <div className="space-y-5 animate-fade-in">
+      <div>
+        <h1 className="font-display text-2xl font-bold text-deepblue">إدارة الأسر</h1>
+        <p className="text-sm text-ink/60 mt-1">عرض حقيقي لأسر النظام مع إمكانية فتح التفاصيل والتقارير.</p>
+      </div>
+      {error && <p className="osrty-card text-burgundy">{error}</p>}
+      <div className="grid md:grid-cols-2 gap-4">
         {families.map((f) => (
-          <div key={f._id} className="osrty-card">
-            <p className="font-display font-semibold">{f.name}</p>
-            <p className="text-sm text-ink/60">{f.church}</p>
-            {f.currentFamilyYear && <p className="text-xs text-ink/40 mt-1">السنة الحالية: {f.currentFamilyYear.label}</p>}
-            <span className={`inline-block mt-2 text-xs px-2 py-0.5 rounded-full ${f.status === 'ACTIVE' ? 'bg-deepblue/10 text-deepblue' : 'bg-black/5 text-ink/50'}`}>
-              {f.status}
-            </span>
+          <div key={f._id} className="osrty-card transition-transform duration-200 hover:-translate-y-1">
+            <div className="flex justify-between gap-3">
+              <div>
+                <p className="font-display font-semibold text-lg text-deepblue">{f.name}</p>
+                <p className="text-sm text-ink/60">{f.church}</p>
+                <p className="text-xs text-ink/50 mt-2">الأمين: {f.secretary?.fullName || '—'}</p>
+              </div>
+              <span className={`text-xs h-fit px-2 py-1 rounded-full ${f.status === 'ACTIVE' ? 'bg-deepblue/10 text-deepblue' : 'bg-black/5 text-ink/50'}`}>{f.status}</span>
+            </div>
+            <div className="grid grid-cols-3 gap-2 mt-4">
+              <div className="bg-cream rounded-lg p-2 text-center"><b>{f.stats?.servants || 0}</b><div className="text-[11px] text-ink/50">خدام</div></div>
+              <div className="bg-cream rounded-lg p-2 text-center"><b>{f.stats?.beneficiaries || 0}</b><div className="text-[11px] text-ink/50">مخدومين</div></div>
+              <div className="bg-cream rounded-lg p-2 text-center"><b>{f.stats?.plans || 0}</b><div className="text-[11px] text-ink/50">خطط</div></div>
+            </div>
+            <a href={`/admin/families/${f._id}`} className="osrty-btn-primary inline-block mt-4 text-sm">فتح ملف الأسرة</a>
           </div>
         ))}
-        {families.length === 0 && <p className="text-ink/50">لا توجد أسر بعد.</p>}
       </div>
+      {families.length === 0 && <p className="text-ink/50">لا توجد أسر بعد.</p>}
     </div>
   );
 }
 
 export function AdminLibrary() {
   const [items, setItems] = useState([]);
-  const [form, setForm] = useState({ title: '', description: '', category: 'BOOKS', url: '' });
   const [error, setError] = useState('');
 
   function load() {
-    api.get('/library').then((res) => setItems(res.data.items)).catch((err) => setError(err.message));
+    api.get('/library').then((res) => setItems(res.data.items || [])).catch((err) => setError(err.message));
   }
   useEffect(load, []);
 
-  async function handleAdd(e) {
-    e.preventDefault();
-    try {
-      await api.post('/library', form);
-      setForm({ title: '', description: '', category: 'BOOKS', url: '' });
-      load();
-    } catch (err) {
-      setError(err.message);
-    }
+  async function removeItem(id) {
+    if (!window.confirm('حذف هذا المحتوى من المكتبة؟')) return;
+    try { await api.delete(`/library/${id}`); load(); } catch (err) { setError(err.message); }
   }
 
   return (
-    <div className="space-y-6">
-      <h1 className="font-display text-2xl font-bold text-deepblue">المكتبة</h1>
-      <form onSubmit={handleAdd} className="osrty-card grid sm:grid-cols-2 gap-3">
-        <input className="osrty-input" placeholder="العنوان" required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} />
-        <select className="osrty-input" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
-          {['BOOKS', 'SOURCES', 'SPEAKERS', 'VIDEOS', 'DISCUSSIONS', 'MEETING_IDEAS', 'CHURCH_NEWS'].map((c) => (
-            <option key={c} value={c}>{c}</option>
-          ))}
-        </select>
-        <input className="osrty-input sm:col-span-2" placeholder="الوصف" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-        <input className="osrty-input sm:col-span-2" placeholder="رابط (اختياري)" value={form.url} onChange={(e) => setForm({ ...form, url: e.target.value })} />
-        <button className="osrty-btn-primary sm:col-span-2">إضافة للمكتبة</button>
-      </form>
-      {error && <p className="text-burgundy">{error}</p>}
-      <div className="grid sm:grid-cols-2 gap-4">
+    <div className="space-y-6 animate-fade-in">
+      <div><h1 className="font-display text-2xl font-bold text-deepblue">إدارة المكتبة</h1><p className="text-sm text-ink/60 mt-1">الإدارة ترى كل المحتوى العام والخاص ويمكنها حذف أي محتوى غير مناسب.</p></div>
+      {error && <p className="osrty-card text-burgundy">{error}</p>}
+      <div className="grid md:grid-cols-2 gap-4">
         {items.map((i) => (
           <div key={i._id} className="osrty-card">
-            <span className="text-xs text-gold-light bg-deepblue px-2 py-0.5 rounded-full">{i.category}</span>
+            <div className="flex flex-wrap gap-2"><span className="text-xs px-2 py-1 rounded-full bg-deepblue/10 text-deepblue">{i.category}</span><span className="text-xs px-2 py-1 rounded-full bg-gold/15">{i.visibility === 'PUBLIC' ? 'عام' : 'خاص'}</span></div>
             <p className="font-display font-semibold mt-2">{i.title}</p>
             {i.description && <p className="text-sm text-ink/60 mt-1">{i.description}</p>}
+            <p className="text-xs text-ink/50 mt-2">أضافه: {i.createdBy?.fullName || '—'} · الأسرة: {i.family?.name || 'عام'}</p>
+            <button className="osrty-btn-outline text-sm text-burgundy border-burgundy mt-3" onClick={() => removeItem(i._id)}>حذف من المكتبة</button>
           </div>
         ))}
       </div>
+      {items.length === 0 && <p className="text-ink/50">لا يوجد محتوى.</p>}
     </div>
   );
 }
