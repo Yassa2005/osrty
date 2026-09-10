@@ -185,48 +185,78 @@ router.post('/admin-requests', async (req, res, next) => {
   }
 });
 
-// ---------- PASSWORD RESET (self-service, for SECRETARY / SERVANT / ADMIN) ----------
+// ---------- PASSWORD RESET (self-service for every user role) ----------
 router.post('/password/forgot', async (req, res, next) => {
   try {
-    const { identifier } = req.body;
-    const user = await User.findOne({
-      $or: [{ email: (identifier || '').toLowerCase() }, { nationalId: identifier }],
-    });
-
-    // Always respond the same way to avoid leaking which accounts exist.
+    const email = String(req.body?.email || '').trim().toLowerCase();
     const genericResponse = {
-      message: 'If an account exists, a reset link has been sent.',
-      messageAr: 'في حال وجود حساب، تم إرسال رابط إعادة تعيين كلمة المرور.',
+      message: 'If an account exists, a reset link has been sent to its email address.',
+      messageAr: 'إذا كان هناك حساب بهذا البريد، فسيتم إرسال رابط إعادة تعيين كلمة المرور إليه.',
     };
+
+    if (!validator.isEmail(email)) {
+      // Keep the response generic and do not reveal account existence.
+      return res.json(genericResponse);
+    }
+
+    const user = await User.findOne({ email });
     if (!user) return res.json(genericResponse);
 
-    const requiresApproval = user.role === 'SUPER_ADMIN';
     const { raw, hash } = generateOpaqueToken();
-    const expiresAt = new Date(Date.now() + Number(process.env.RESET_TOKEN_EXPIRES_MIN || 30) * 60000);
+    const expiresMinutes = Number(process.env.RESET_TOKEN_EXPIRES_MIN || 30);
+    const expiresAt = new Date(Date.now() + expiresMinutes * 60000);
+
+    // Invalidate older unused reset links for this user so only the latest
+    // requested link remains usable.
+    await PasswordRecoveryRequest.updateMany(
+      { user: user._id, status: 'PENDING', requiresApproval: false },
+      { $set: { status: 'EXPIRED', expiresAt: new Date() } }
+    );
 
     await PasswordRecoveryRequest.create({
       user: user._id,
       tokenHash: hash,
       expiresAt,
-      requiresApproval,
-      status: requiresApproval ? 'PENDING' : 'PENDING',
+      requiresApproval: false,
+      status: 'PENDING',
     });
-
-    if (requiresApproval) {
-      // A Super Admin's reset needs another Super Admin to approve first.
-      // (See /admin/recovery-requests routes.)
-      await logAudit(req, { action: 'password.recovery_requested_high_risk', entityType: 'User', entityId: user._id });
-      return res.json(genericResponse);
-    }
 
     const resetLink = `${process.env.CLIENT_URL}/reset-password?token=${raw}&uid=${user._id}`;
-    await sendEmail({
-      to: user.email,
-      subject: 'OSRTY - Password reset',
-      text: `Reset your password: ${resetLink}\nThis link expires in ${process.env.RESET_TOKEN_EXPIRES_MIN || 30} minutes.`,
-    });
 
-    res.json(genericResponse);
+    try {
+      await sendEmail({
+        to: user.email,
+        subject: 'OSRTY | إعادة تعيين كلمة المرور',
+        text: [
+          `مرحبًا ${user.fullName}،`,
+          '',
+          'تلقينا طلبًا لإعادة تعيين كلمة مرور حسابك في OSRTY.',
+          `استخدم الرابط التالي لإعادة تعيين كلمة المرور: ${resetLink}`,
+          '',
+          `صلاحية الرابط: ${expiresMinutes} دقيقة.`,
+          'إذا لم تطلب إعادة التعيين، يمكنك تجاهل هذه الرسالة.',
+        ].join('\n'),
+        html: `
+          <div dir="rtl" style="font-family:Arial,sans-serif;line-height:1.8;max-width:640px;margin:auto">
+            <h2 style="color:#1F3A5F">OSRTY</h2>
+            <p>مرحبًا ${user.fullName}،</p>
+            <p>تلقينا طلبًا لإعادة تعيين كلمة مرور حسابك.</p>
+            <p><a href="${resetLink}" style="display:inline-block;padding:12px 18px;background:#1F3A5F;color:#fff;text-decoration:none;border-radius:8px">إعادة تعيين كلمة المرور</a></p>
+            <p>صلاحية الرابط <strong>${expiresMinutes} دقيقة</strong>، ولن يمكن استخدام الرابط بعد إتمام إعادة التعيين.</p>
+            <p style="color:#666">إذا لم تطلب إعادة التعيين، فتجاهل هذه الرسالة.</p>
+          </div>
+        `,
+      });
+      return res.json(genericResponse);
+    } catch (emailError) {
+      req.log?.error?.(emailError);
+      console.error('[password-reset] email send failed:', emailError.message);
+      await PasswordRecoveryRequest.updateOne({ tokenHash: hash }, { $set: { status: 'EXPIRED', expiresAt: new Date() } });
+      return res.status(503).json({
+        error: 'Password reset email is temporarily unavailable.',
+        errorAr: 'خدمة البريد الإلكتروني لإعادة تعيين كلمة المرور غير متاحة مؤقتًا. حاول مرة أخرى لاحقًا.',
+      });
+    }
   } catch (err) {
     next(err);
   }
@@ -239,26 +269,28 @@ router.post('/password/reset', async (req, res, next) => {
       return res.status(400).json({ error: 'Missing fields.', errorAr: 'بيانات ناقصة.' });
     }
 
+    if (String(newPassword).length < 8) {
+      return res.status(400).json({
+        error: 'Password must be at least 8 characters.',
+        errorAr: 'كلمة المرور يجب أن تكون 8 أحرف على الأقل.',
+      });
+    }
+
     const tokenHash = hashOpaqueToken(token);
     const record = await PasswordRecoveryRequest.findOne({
       user: uid,
       tokenHash,
-      status: { $in: ['PENDING', 'APPROVED'] },
+      status: 'PENDING',
+      requiresApproval: false,
       expiresAt: { $gt: new Date() },
     });
 
     if (!record) {
       return res.status(400).json({ error: 'Invalid or expired reset link.', errorAr: 'رابط إعادة التعيين غير صالح أو منتهي.' });
     }
-    if (record.requiresApproval && record.status !== 'APPROVED') {
-      return res.status(403).json({
-        error: 'This reset requires Super Admin approval first.',
-        errorAr: 'تتطلب إعادة التعيين موافقة أحد المشرفين العامين أولاً.',
-      });
-    }
 
     const user = await User.findById(uid);
-    if (!user) return res.status(404).json({ error: 'User not found.' });
+    if (!user) return res.status(404).json({ error: 'User not found.', errorAr: 'المستخدم غير موجود.' });
 
     await user.setPassword(newPassword);
     await user.save();
@@ -268,6 +300,12 @@ router.post('/password/reset', async (req, res, next) => {
     await record.save();
 
     await logAudit(req, { action: 'password.reset', entityType: 'User', entityId: user._id });
+
+    // Invalidate any other outstanding reset requests for the same user.
+    await PasswordRecoveryRequest.updateMany(
+      { user: user._id, status: 'PENDING' },
+      { $set: { status: 'EXPIRED', expiresAt: new Date() } }
+    );
 
     res.json({ message: 'Password updated. You can now log in.', messageAr: 'تم تحديث كلمة المرور. يمكنك الآن تسجيل الدخول.' });
   } catch (err) {

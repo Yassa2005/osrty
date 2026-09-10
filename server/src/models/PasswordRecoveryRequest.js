@@ -1,8 +1,6 @@
 const mongoose = require('mongoose');
 
-// Covers both: (a) normal self-service reset (tokenHash based) and
-// (b) higher-risk Admin/Super-Admin recovery which needs another
-// Super Admin's approval before a reset link is issued.
+// Stores one-time password reset / activation tokens.
 const passwordRecoveryRequestSchema = new mongoose.Schema(
   {
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
