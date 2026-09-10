@@ -58,6 +58,7 @@ export default function SecretaryDashboard() {
         <Link to="/secretary/servants" className="osrty-btn-primary">إضافة خادم</Link>
         <Link to="/secretary/beneficiaries" className="osrty-btn-primary">إضافة مخدوم</Link>
         <Link to="/secretary/plans" className="osrty-btn-gold">إنشاء خطة خدمة</Link>
+        <Link to="/view-plans" className="osrty-btn-outline">عرض الخطط</Link>
         <Link to="/scanner" className="osrty-btn-outline">ماسح QR للحضور</Link>
       </div>
     </div>

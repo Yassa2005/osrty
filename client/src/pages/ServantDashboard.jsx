@@ -41,6 +41,7 @@ export default function ServantDashboard() {
         <Link to="/scanner" className="osrty-btn-primary">ماسح QR للحضور</Link>
         <Link to="/secretary/beneficiaries" className="osrty-btn-outline">عرض المخدومين</Link>
         <Link to="/secretary/meetings" className="osrty-btn-outline">عرض الاجتماعات</Link>
+        <Link to="/view-plans" className="osrty-btn-outline">عرض الخطط</Link>
       </div>
     </div>
   );

@@ -15,6 +15,7 @@ const DICTIONARY = {
     servants: 'الخدام · Servants',
     beneficiaries: 'المخدومين · Beneficiaries',
     plans: 'خطة الخدمة · Plans',
+    viewPlans: 'عرض الخطط · View Plans',
     meetings: 'الاجتماعات · Meetings',
     servantReviews: 'تقييم الخدام · Servant Reviews',
     reports: 'التقارير · Reports',
@@ -37,7 +38,7 @@ const DICTIONARY = {
   AR: {
     dashboard: 'الرئيسية', familyProfile: 'ملف الأسرة', servants: 'الخدام', beneficiaries: 'المخدومين',
     plans: 'خطة الخدمة', meetings: 'الاجتماعات', servantReviews: 'تقييم الخدام', reports: 'التقارير',
-    yearManagement: 'إدارة السنة', notifications: 'الإشعارات', profile: 'الملف الشخصي', scanner: 'ماسح الحضور',
+    yearManagement: 'إدارة السنة', notifications: 'الإشعارات', profile: 'الملف الشخصي', scanner: 'ماسح الحضور', viewPlans: 'عرض الخطط',
     myAttendance: 'حضوري', myEvaluations: 'تقييماتي', evaluateSecretary: 'تقييم الأمين', families: 'الأسر',
     requests: 'الطلبات', library: 'المكتبة', auditLog: 'سجل النشاط', admins: 'الإدارة', recovery: 'الاسترجاع',
     logout: 'تسجيل الخروج', planPreview: 'الخطة القادمة',
@@ -48,7 +49,7 @@ const DICTIONARY = {
     yearManagement: 'Year', notifications: 'Notifications', profile: 'Profile', scanner: 'QR Scanner',
     myAttendance: 'My Attendance', myEvaluations: 'My Evaluations', evaluateSecretary: 'Evaluate Secretary',
     families: 'Families', requests: 'Requests', library: 'Library', auditLog: 'Audit Log', admins: 'Admins',
-    recovery: 'Recovery', logout: 'Logout', planPreview: 'Plan Preview',
+    recovery: 'Recovery', logout: 'Logout', planPreview: 'Plan Preview', viewPlans: 'View Plans',
   },
 };
 

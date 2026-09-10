@@ -14,6 +14,10 @@ const blankPlan = {
   description: '',
   startDate: '',
   endDate: '',
+  planningMode: 'MANUAL',
+  meetingDay: 'FRI',
+  startTime: '18:00',
+  durationMinutes: 90,
 };
 
 const blankSession = {
@@ -85,6 +89,10 @@ export default function Plans() {
         description: p.description || '',
         startDate: toDateInput(p.startDate),
         endDate: toDateInput(p.endDate),
+        planningMode: 'MANUAL',
+        meetingDay: p.meetingDay || 'FRI',
+        startTime: p.regularMeetingStartTime || p.startTime || '18:00',
+        durationMinutes: p.regularMeetingDurationMinutes || p.durationMinutes || 90,
       });
     } catch (err) {
       setError(err.message);
@@ -104,8 +112,13 @@ export default function Plans() {
     setNotice('');
     setBusy(true);
     try {
-      const res = await api.post('/plans', planForm);
-      setNotice('تم إنشاء الخطة كخطة فارغة. أضف الأيام والجلسات بنفسك.');
+      const res = await api.post('/plans', {
+        ...planForm,
+        autoGenerate: planForm.planningMode === 'AUTO',
+      });
+      setNotice(planForm.planningMode === 'AUTO'
+        ? `تم إنشاء الخطة وتخطيط ${res.data.meetingsGenerated || 0} يوم كقوالب فارغة قابلة للتعديل.`
+        : 'تم إنشاء الخطة كخطة فارغة. أضف الأيام والجلسات بنفسك.');
       await loadPlans();
       await loadPlan(res.data.plan._id);
       setSessionForm({ ...blankSession, date: planForm.startDate });
@@ -236,6 +249,31 @@ export default function Plans() {
         <select className="osrty-input" value={planForm.type} onChange={(e) => setPlanForm({ ...planForm, type: e.target.value })}>
           {TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
+        <div>
+          <label className="osrty-label">طريقة التخطيط</label>
+          <select className="osrty-input" value={planForm.planningMode} onChange={(e) => setPlanForm({ ...planForm, planningMode: e.target.value })}>
+            <option value="MANUAL">يدوي — أضيف الأيام بنفسي</option>
+            <option value="AUTO">تخطيط تلقائي — أنشئ قوالب الأيام ثم أملؤها</option>
+          </select>
+        </div>
+        {planForm.planningMode === 'AUTO' && (
+          <>
+            <div>
+              <label className="osrty-label">يوم الاجتماع</label>
+              <select className="osrty-input" value={planForm.meetingDay} onChange={(e) => setPlanForm({ ...planForm, meetingDay: e.target.value })}>
+                <option value="SUN">الأحد</option><option value="MON">الاثنين</option><option value="TUE">الثلاثاء</option><option value="WED">الأربعاء</option><option value="THU">الخميس</option><option value="FRI">الجمعة</option><option value="SAT">السبت</option>
+              </select>
+            </div>
+            <div>
+              <label className="osrty-label">وقت الاجتماع</label>
+              <input className="osrty-input" type="time" value={planForm.startTime} onChange={(e) => setPlanForm({ ...planForm, startTime: e.target.value })} />
+            </div>
+            <div>
+              <label className="osrty-label">مدة الاجتماع بالدقائق</label>
+              <input className="osrty-input" type="number" min="1" value={planForm.durationMinutes} onChange={(e) => setPlanForm({ ...planForm, durationMinutes: e.target.value })} />
+            </div>
+          </>
+        )}
         <div>
           <label className="osrty-label">تاريخ البداية</label>
           <input className="osrty-input" type="date" required value={planForm.startDate} onChange={(e) => setPlanForm({ ...planForm, startDate: e.target.value })} />

@@ -26,14 +26,25 @@ export default function Servants() {
     setMessage('');
     setBusy(true);
     try {
-      await api.post('/servants', form);
-      setMessage('تمت إضافة الخادم بنجاح وتم إرسال رابط التفعيل بالبريد الإلكتروني.');
+      const res = await api.post('/servants', form);
+      setMessage(res.data.messageAr || 'تمت إضافة الخادم.');
       setForm(initialForm);
       load();
     } catch (err) {
       setError(err.message);
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function resendActivation(id) {
+    setError('');
+    setMessage('');
+    try {
+      const res = await api.post(`/servants/${id}/resend-activation`);
+      setMessage(res.data.messageAr || 'تم إعادة إرسال رابط التفعيل.');
+    } catch (err) {
+      setError(err.message);
     }
   }
 
@@ -97,6 +108,9 @@ export default function Servants() {
               </div>
               <div className="flex flex-col gap-1 items-end">
                 <button className="text-xs text-deepblue hover:underline" onClick={() => showQr(s._id)}>عرض QR</button>
+                {isSecretary && s.role === 'FAMILY_SERVANT' && s.status === 'PENDING_ACTIVATION' && (
+                  <button className="text-xs text-gold hover:underline" onClick={() => resendActivation(s._id)}>إعادة إرسال التفعيل</button>
+                )}
                 {isSecretary && s.role === 'FAMILY_SERVANT' && (
                   <button className="text-xs text-burgundy hover:underline" onClick={() => handleDeactivate(s._id)}>إيقاف</button>
                 )}
