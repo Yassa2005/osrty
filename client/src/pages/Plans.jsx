@@ -43,6 +43,12 @@ const blankSession = {
   planB: null,
 };
 
+function todayDateInput() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 function toDateInput(value) {
   if (!value) return '';
   const d = new Date(value);
@@ -110,7 +116,7 @@ export default function Plans() {
   async function loadPlans() {
     try {
       const res = await api.get(`/plans?familyId=${user.family}`);
-      setPlans(res.data.plans || []);
+      setPlans([...(res.data.plans || [])].sort((a, b) => new Date(a.startDate) - new Date(b.startDate)));
       if (selectedPlanId) await loadPlan(selectedPlanId);
     } catch (err) {
       setError(err.message);
@@ -173,6 +179,15 @@ export default function Plans() {
     e.preventDefault();
     setError('');
     setNotice('');
+    const today = todayDateInput();
+    if (planForm.startDate < today) {
+      setError('لا يمكن إنشاء خطة بتاريخ بداية سابق لليوم. اختر اليوم أو تاريخًا مستقبليًا.');
+      return;
+    }
+    if (planForm.planningMode !== 'AUTO_TYPE' && planForm.endDate && planForm.endDate < planForm.startDate) {
+      setError('تاريخ النهاية يجب أن يكون بعد أو مساويًا لتاريخ البداية.');
+      return;
+    }
     setBusy(true);
     try {
       const isAutoByType = planForm.planningMode === 'AUTO_TYPE';
@@ -222,6 +237,15 @@ export default function Plans() {
   async function savePlanChanges(e) {
     e.preventDefault();
     if (!editingPlanId) return;
+    const today = todayDateInput();
+    if (planForm.startDate < today) {
+      setError('لا يمكن أن تبدأ الخطة قبل اليوم.');
+      return;
+    }
+    if (planForm.endDate && planForm.endDate < planForm.startDate) {
+      setError('تاريخ النهاية يجب أن يكون بعد أو مساويًا لتاريخ البداية.');
+      return;
+    }
     setBusy(true);
     setError('');
     setNotice('');
@@ -420,7 +444,7 @@ export default function Plans() {
 
         <div>
           <label className="osrty-label">تاريخ البداية</label>
-          <input className="osrty-input" type="date" required value={planForm.startDate} onChange={(e) => updatePlanField('startDate', e.target.value)} />
+          <input className="osrty-input" type="date" min={todayDateInput()} required value={planForm.startDate} onChange={(e) => updatePlanField('startDate', e.target.value)} />
         </div>
 
         {planForm.planningMode === 'AUTO_TYPE' && !editingPlanId ? (
