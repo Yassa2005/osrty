@@ -1,128 +1,25 @@
-import React, { useEffect, useState } from 'react';
-import { useAuth } from '../context/AuthContext.jsx';
-import { Link } from 'react-router-dom';
+import React,{useEffect,useState} from 'react';
+import {useAuth} from '../context/AuthContext.jsx';
+import {Link} from 'react-router-dom';
 import api from '../api.js';
-
-const initialForm = {
-  fullName: '', nationalId: '', phone: '', email: '', university: '', faculty: '', yearOrGrade: '', roleInFamily: '',
-};
-
-export default function Servants() {
-  const { user } = useAuth();
-  const [servants, setServants] = useState([]);
-  const [form, setForm] = useState(initialForm);
-  const [error, setError] = useState('');
-  const [message, setMessage] = useState('');
-  const [qrFor, setQrFor] = useState(null);
-  const [busy, setBusy] = useState(false);
-
-  function load() {
-    api.get(`/servants?familyId=${user.family}`).then((res) => setServants(res.data.servants)).catch((err) => setError(err.message));
-  }
-  useEffect(load, []);
-
-  async function handleAdd(e) {
-    e.preventDefault();
-    setError('');
-    setMessage('');
-    setBusy(true);
-    try {
-      const res = await api.post('/servants', form);
-      setMessage(res.data.messageAr || 'تمت إضافة الخادم.');
-      setForm(initialForm);
-      load();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function resendActivation(id) {
-    setError('');
-    setMessage('');
-    try {
-      const res = await api.post(`/servants/${id}/resend-activation`);
-      setMessage(res.data.messageAr || 'تم إعادة إرسال رابط التفعيل.');
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
-  async function handleRemove(id) {
-    if (!confirm('هل أنت متأكد من إزالة هذا الخادم من الخدمة؟ سيتم الاحتفاظ بسجله السابق.')) return;
-    try {
-      await api.delete(`/servants/${id}`);
-      setMessage('تمت إزالة الخادم من الخدمة مع الحفاظ على سجله السابق.');
-      load();
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
-  async function showQr(id) {
-    try {
-      const res = await api.get(`/servants/${id}/qr`);
-      setQrFor(res.data.qrDataUrl);
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
-  const isSecretary = user.role === 'FAMILY_SECRETARY';
-
-  return (
-    <div className="space-y-6">
-      <h1 className="font-display text-2xl font-bold text-deepblue">الخدام</h1>
-
-      {isSecretary && (
-        <form onSubmit={handleAdd} className="osrty-card grid sm:grid-cols-2 gap-3">
-          <h2 className="font-display font-semibold sm:col-span-2">إضافة خادم جديد</h2>
-          <input className="osrty-input" placeholder="الاسم بالكامل" required value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
-          <input className="osrty-input" placeholder="الرقم القومي" required value={form.nationalId} onChange={(e) => setForm({ ...form, nationalId: e.target.value })} />
-          <input className="osrty-input" placeholder="رقم الهاتف" required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-          <input className="osrty-input" placeholder="البريد الإلكتروني" type="email" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-          <input className="osrty-input" placeholder="الجامعة" value={form.university} onChange={(e) => setForm({ ...form, university: e.target.value })} />
-          <input className="osrty-input" placeholder="الكلية" value={form.faculty} onChange={(e) => setForm({ ...form, faculty: e.target.value })} />
-          <input className="osrty-input" placeholder="الفرقة الدراسية" value={form.yearOrGrade} onChange={(e) => setForm({ ...form, yearOrGrade: e.target.value })} />
-          <input className="osrty-input" placeholder="الدور في الأسرة" value={form.roleInFamily} onChange={(e) => setForm({ ...form, roleInFamily: e.target.value })} />
-          {error && <p className="text-burgundy text-sm sm:col-span-2">{error}</p>}
-          {message && <p className="text-deepblue text-sm sm:col-span-2">{message}</p>}
-          <button className="osrty-btn-primary sm:col-span-2" disabled={busy}>{busy ? '...' : 'إضافة الخادم'}</button>
-        </form>
-      )}
-
-      {qrFor && (
-        <div className="osrty-card text-center">
-          <img src={qrFor} alt="QR" className="mx-auto w-48 h-48" />
-          <button className="osrty-btn-outline mt-3" onClick={() => setQrFor(null)}>إغلاق</button>
-        </div>
-      )}
-
-      <div className="grid sm:grid-cols-2 gap-4">
-        {servants.map((s) => (
-          <div key={s._id} className="osrty-card">
-            <div className="flex justify-between items-start">
-              <div>
-                <p className="font-display font-semibold">{s.fullName}</p>
-                <p className="text-sm text-ink/60">{s.roleInFamily || 'خادم'} · {s.university}</p>
-                <p className="text-xs text-ink/40 mt-1">{s.status}</p>
-              </div>
-              <div className="flex flex-col gap-1 items-end">
-                <Link className="text-xs text-deepblue hover:underline" to={`/secretary/servants/${s._id}`}>عرض البروفايل</Link>
-                <button className="text-xs text-deepblue hover:underline" onClick={() => showQr(s._id)}>عرض QR</button>
-                {isSecretary && s.role === 'FAMILY_SERVANT' && s.status === 'PENDING_ACTIVATION' && (
-                  <button className="text-xs text-gold hover:underline" onClick={() => resendActivation(s._id)}>إعادة إرسال التفعيل</button>
-                )}
-                {isSecretary && s.role === 'FAMILY_SERVANT' && (
-                  <button className="text-xs text-burgundy hover:underline" onClick={() => handleRemove(s._id)}>إزالة من الخدمة</button>
-                )}
-              </div>
-            </div>
-          </div>
-        ))}
-        {servants.length === 0 && <p className="text-ink/50">لا يوجد خدام مسجلين بعد.</p>}
-      </div>
-    </div>
-  );
+function resizeImage(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>{const i=new Image();i.onload=()=>{const m=720,sc=Math.min(1,m/Math.max(i.width,i.height));const c=document.createElement('canvas');c.width=Math.round(i.width*sc);c.height=Math.round(i.height*sc);c.getContext('2d').drawImage(i,0,0,c.width,c.height);resolve(c.toDataURL('image/jpeg',.82));};i.onerror=reject;i.src=r.result;};r.onerror=reject;r.readAsDataURL(file);});}
+const initialForm={fullName:'',nationalId:'',phone:'',email:'',university:'',faculty:'',yearOrGrade:'',roleInFamily:'',profileImageUrl:''};
+export default function Servants(){
+ const {user}=useAuth(); const [servants,setServants]=useState([]); const [form,setForm]=useState(initialForm); const [error,setError]=useState(''); const [message,setMessage]=useState(''); const [qrFor,setQrFor]=useState(null); const [busy,setBusy]=useState(false); const [editing,setEditing]=useState(null); const [editForm,setEditForm]=useState({});
+ const load=()=>api.get(`/servants?familyId=${user.family}`).then(r=>setServants(r.data.servants||[])).catch(e=>setError(e.message)); useEffect(load,[]);
+ async function handleImage(file){if(!file)return;try{const image = await resizeImage(file); setForm(x=>({...x,profileImageUrl:image}));}catch{setError('تعذر تجهيز الصورة.');}}
+ async function handleEditImage(file){if(!file)return;try{const image = await resizeImage(file); setEditForm(x=>({...x,profileImageUrl:image}));}catch{setError('تعذر تجهيز الصورة.');}}
+ async function handleEditSave(){try{await api.patch(`/servants/${editing}`,editForm);setEditing(null);setMessage('تم تحديث بيانات الخادم.');load();}catch(e){setError(e.message);}}
+ async function handleAdd(e){e.preventDefault();setError('');setMessage('');setBusy(true);try{const r=await api.post('/servants',form);setMessage(r.data.messageAr||'تمت إضافة الخادم.');setForm(initialForm);load();}catch(e){setError(e.message);}finally{setBusy(false);}}
+ async function resendActivation(id){try{const r=await api.post(`/servants/${id}/resend-activation`);setMessage(r.data.messageAr||'تم إعادة إرسال التفعيل.');}catch(e){setError(e.message);}}
+ async function handleRemove(id){if(!confirm('إزالة الخادم من الخدمة مع حفظ سجله؟'))return;try{await api.delete(`/servants/${id}`);setMessage('تمت إزالة الخادم مع حفظ سجله.');load();}catch(e){setError(e.message);}}
+ async function showQr(id){try{const r=await api.get(`/servants/${id}/qr`);setQrFor(r.data.qrDataUrl);}catch(e){setError(e.message);}}
+ const isSecretary=user.role==='FAMILY_SECRETARY';
+ return <div className="space-y-6 animate-page-in"><div className="hero-panel gradient-border"><div className="cross-crest">✝</div><div><p className="eyebrow">FAMILY · SERVANTS</p><h1 className="font-display text-2xl font-extrabold text-deepblue">الخدام</h1><p className="text-sm text-ink/60">بيانات منظمة، صور، تفعيل، وملفات شخصية كاملة.</p></div></div>
+ {error&&<p className="osrty-alert osrty-alert-error">{error}</p>}{message&&<p className="osrty-alert osrty-alert-success">{message}</p>}
+ {isSecretary&&<form onSubmit={handleAdd} className="osrty-card grid sm:grid-cols-2 gap-3"><h2 className="font-display font-semibold sm:col-span-2">إضافة خادم جديد</h2><input className="osrty-input" placeholder="الاسم بالكامل" required value={form.fullName} onChange={e=>setForm({...form,fullName:e.target.value})}/><input className="osrty-input" placeholder="الرقم القومي" required value={form.nationalId} onChange={e=>setForm({...form,nationalId:e.target.value})}/><input className="osrty-input" placeholder="رقم الهاتف" required value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})}/><input className="osrty-input" type="email" placeholder="البريد الإلكتروني" required value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/><input className="osrty-input" placeholder="الجامعة" value={form.university} onChange={e=>setForm({...form,university:e.target.value})}/><input className="osrty-input" placeholder="الكلية" value={form.faculty} onChange={e=>setForm({...form,faculty:e.target.value})}/><input className="osrty-input" placeholder="الفرقة" value={form.yearOrGrade} onChange={e=>setForm({...form,yearOrGrade:e.target.value})}/><input className="osrty-input" placeholder="الدور في الأسرة" value={form.roleInFamily} onChange={e=>setForm({...form,roleInFamily:e.target.value})}/><label className="osrty-btn-outline cursor-pointer">إضافة صورة<input type="file" accept="image/*" className="hidden" onChange={e=>handleImage(e.target.files?.[0])}/></label><button className="osrty-btn-primary sm:col-span-2" disabled={busy}>{busy?'...':'إضافة الخادم'}</button></form>}
+ {qrFor&&<div className="osrty-card text-center"><img src={qrFor} alt="QR" className="mx-auto w-48 h-48"/><button className="osrty-btn-outline mt-3" onClick={()=>setQrFor(null)}>إغلاق</button></div>}
+ <div className="grid sm:grid-cols-2 gap-4">{servants.map(s=><div key={s._id} className="osrty-card lift-on-hover"><div className="flex justify-between gap-3"><div className="flex items-center gap-3 min-w-0"><div className="w-14 h-14 rounded-full overflow-hidden bg-deepblue text-gold flex items-center justify-center font-display font-bold shrink-0">{s.profileImageUrl?<img src={s.profileImageUrl} alt="" className="w-full h-full object-cover"/>:(s.fullName?.[0]||'?')}</div><div className="min-w-0"><p className="font-display font-semibold truncate">{s.fullName}</p><p className="text-sm text-ink/60 truncate">{s.roleInFamily||'خادم'} · {s.university||'—'}</p><p className="text-xs text-ink/40 mt-1">{s.status}</p></div></div><div className="flex flex-col gap-1 items-end"><Link className="text-xs text-deepblue hover:underline" to={`/secretary/servants/${s._id}`}>البروفايل</Link>{(isSecretary||String(user._id)===String(s._id))&&<button className="text-xs text-deepblue hover:underline" onClick={()=>{setEditing(s._id);setEditForm({fullName:s.fullName,phone:s.phone,email:s.email,university:s.university||'',faculty:s.faculty||'',yearOrGrade:s.yearOrGrade||'',roleInFamily:s.roleInFamily||'',profileImageUrl:s.profileImageUrl||''});}}>تعديل</button>}<button className="text-xs text-deepblue hover:underline" onClick={()=>showQr(s._id)}>QR</button>{isSecretary&&s.status==='PENDING_ACTIVATION'&&<button className="text-xs text-gold hover:underline" onClick={()=>resendActivation(s._id)}>إعادة التفعيل</button>}{isSecretary&&<button className="text-xs text-burgundy hover:underline" onClick={()=>handleRemove(s._id)}>إزالة</button>}</div></div></div>)}{servants.length===0&&<p className="text-ink/50">لا يوجد خدام مسجلين بعد.</p>}</div>
+ {editing&&<div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={()=>setEditing(null)}><div className="bg-white rounded-[2rem] p-6 w-full max-w-lg shadow-2xl" onClick={e=>e.stopPropagation()}><p className="eyebrow">SERVANT PROFILE</p><h2 className="font-display text-xl font-bold text-deepblue mb-4">تعديل بيانات الخادم</h2><label className="osrty-btn-outline cursor-pointer inline-block mb-4">تغيير الصورة<input type="file" accept="image/*" className="hidden" onChange={e=>handleEditImage(e.target.files?.[0])}/></label><div className="grid sm:grid-cols-2 gap-3">{['fullName','phone','email','university','faculty','yearOrGrade','roleInFamily','profileImageUrl'].map(k=><input key={k} className="osrty-input" placeholder={k} value={editForm[k]||''} onChange={e=>setEditForm({...editForm,[k]:e.target.value})}/>)}</div><div className="flex gap-2 mt-5"><button className="osrty-btn-primary" onClick={handleEditSave}>حفظ</button><button className="osrty-btn-outline" onClick={()=>setEditing(null)}>إلغاء</button></div></div></div>}
+ </div>;
 }

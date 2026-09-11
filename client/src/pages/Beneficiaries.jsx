@@ -2,114 +2,22 @@ import React, { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext.jsx';
 import api from '../api.js';
 
-const initialForm = {
-  fullName: '', nationalId: '', phone: '', dateOfBirth: '', university: '', faculty: '', academicYear: '', gender: '',
-};
-
-// Optional fields: an empty string means "not provided" and should never be
-// sent to the API (e.g. gender has a strict MALE/FEMALE enum server-side).
-function toPayload(form) {
-  const payload = {};
-  for (const [key, value] of Object.entries(form)) {
-    payload[key] = value === '' ? undefined : value;
-  }
-  return payload;
-}
-
-export default function Beneficiaries() {
-  const { user } = useAuth();
-  const [list, setList] = useState([]);
-  const [birthdays, setBirthdays] = useState([]);
-  const [form, setForm] = useState(initialForm);
-  const [error, setError] = useState('');
-  const [warning, setWarning] = useState('');
-  const [qrFor, setQrFor] = useState(null);
-  const [busy, setBusy] = useState(false);
-
-  function load() {
-    api.get(`/beneficiaries?familyId=${user.family}`).then((res) => setList(res.data.beneficiaries)).catch((err) => setError(err.message));
-    api.get('/beneficiaries/birthdays/upcoming').then((res) => setBirthdays(res.data.upcoming)).catch(() => {});
-  }
-  useEffect(load, []);
-
-  async function handleAdd(e) {
-    e.preventDefault();
-    setError('');
-    setWarning('');
-    setBusy(true);
-    try {
-      const res = await api.post('/beneficiaries', toPayload(form));
-      if (res.data.warning) setWarning(res.data.warning);
-      setForm(initialForm);
-      load();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function showQr(id) {
-    try {
-      const res = await api.get(`/beneficiaries/${id}/qr`);
-      setQrFor(res.data.qrDataUrl);
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
-  return (
-    <div className="space-y-6">
-      <h1 className="font-display text-2xl font-bold text-deepblue">المخدومين</h1>
-
-      {birthdays.length > 0 && (
-        <div className="osrty-card border-gold/50 bg-gold/5">
-          <h2 className="font-display font-semibold text-deepblue mb-2">🎂 أعياد ميلاد قريبة (خلال 14 يوم)</h2>
-          <ul className="text-sm space-y-1">
-            {birthdays.map((b) => (
-              <li key={b.beneficiary._id}>{b.beneficiary.fullName} — بعد {b.daysUntil} يوم</li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      <form onSubmit={handleAdd} className="osrty-card grid sm:grid-cols-2 gap-3">
-        <h2 className="font-display font-semibold sm:col-span-2">إضافة مخدوم</h2>
-        <input className="osrty-input" placeholder="الاسم بالكامل" required value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
-        <input className="osrty-input" placeholder="الرقم القومي" required value={form.nationalId} onChange={(e) => setForm({ ...form, nationalId: e.target.value })} />
-        <input className="osrty-input" placeholder="رقم الهاتف" required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-        <input className="osrty-input" type="date" required value={form.dateOfBirth} onChange={(e) => setForm({ ...form, dateOfBirth: e.target.value })} />
-        <input className="osrty-input" placeholder="الجامعة (اختياري)" value={form.university} onChange={(e) => setForm({ ...form, university: e.target.value })} />
-        <input className="osrty-input" placeholder="الكلية (اختياري)" value={form.faculty} onChange={(e) => setForm({ ...form, faculty: e.target.value })} />
-        <select className="osrty-input" value={form.gender} onChange={(e) => setForm({ ...form, gender: e.target.value })}>
-          <option value="">النوع (اختياري)</option>
-          <option value="MALE">ذكر</option>
-          <option value="FEMALE">أنثى</option>
-        </select>
-        {error && <p className="text-burgundy text-sm sm:col-span-2">{error}</p>}
-        {warning && <p className="text-gold-light bg-deepblue text-sm sm:col-span-2 px-3 py-2 rounded-lg">{warning}</p>}
-        <button className="osrty-btn-primary sm:col-span-2" disabled={busy}>{busy ? '...' : 'إضافة'}</button>
-      </form>
-
-      {qrFor && (
-        <div className="osrty-card text-center">
-          <img src={qrFor} alt="QR" className="mx-auto w-48 h-48" />
-          <button className="osrty-btn-outline mt-3" onClick={() => setQrFor(null)}>إغلاق</button>
-        </div>
-      )}
-
-      <div className="grid sm:grid-cols-2 gap-4">
-        {list.map((b) => (
-          <div key={b._id} className="osrty-card flex justify-between items-start">
-            <div>
-              <p className="font-display font-semibold">{b.fullName}</p>
-              <p className="text-sm text-ink/60">{b.university} {b.faculty && `· ${b.faculty}`}</p>
-            </div>
-            <button className="text-xs text-deepblue hover:underline" onClick={() => showQr(b._id)}>عرض QR</button>
-          </div>
-        ))}
-        {list.length === 0 && <p className="text-ink/50">لا يوجد مخدومين مسجلين بعد.</p>}
-      </div>
-    </div>
-  );
+const initialForm = { fullName:'', nationalId:'', phone:'', dateOfBirth:'', university:'', faculty:'', academicYear:'', gender:'', profileImageUrl:'' };
+function toPayload(form){const p={};for(const [k,v] of Object.entries(form))p[k]=v===''?undefined:v;return p;}
+function resizeImage(file){return new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>{const i=new Image();i.onload=()=>{const max=720,sc=Math.min(1,max/Math.max(i.width,i.height));const c=document.createElement('canvas');c.width=Math.round(i.width*sc);c.height=Math.round(i.height*sc);c.getContext('2d').drawImage(i,0,0,c.width,c.height);resolve(c.toDataURL('image/jpeg',.82));};i.onerror=reject;i.src=r.result;};r.onerror=reject;r.readAsDataURL(file);});}
+export default function Beneficiaries(){
+ const {user}=useAuth(); const [list,setList]=useState([]); const [birthdays,setBirthdays]=useState([]); const [form,setForm]=useState(initialForm); const [error,setError]=useState(''); const [warning,setWarning]=useState(''); const [qrFor,setQrFor]=useState(null); const [busy,setBusy]=useState(false); const [editing,setEditing]=useState(null); const [editForm,setEditForm]=useState({});
+ const load=()=>{api.get(`/beneficiaries?familyId=${user.family}`).then(r=>setList(r.data.beneficiaries||[])).catch(e=>setError(e.message));api.get('/beneficiaries/birthdays/upcoming').then(r=>setBirthdays(r.data.upcoming||[])).catch(()=>{});}; useEffect(load,[]);
+ async function handleImage(file){if(!file)return;try{const image = await resizeImage(file); setForm(x=>({...x,profileImageUrl:image}));}catch{setError('تعذر تجهيز الصورة.');}}
+ async function editImage(file){if(!file)return;try{const image = await resizeImage(file); setEditForm(x=>({...x,profileImageUrl:image}));}catch{setError('تعذر تجهيز الصورة.');}}
+ async function handleAdd(e){e.preventDefault();setError('');setWarning('');setBusy(true);try{const r=await api.post('/beneficiaries',toPayload(form));if(r.data.warning)setWarning(r.data.warning);setForm(initialForm);load();}catch(e){setError(e.message);}finally{setBusy(false);}}
+ async function saveEdit(){try{await api.patch(`/beneficiaries/${editing}`,toPayload(editForm));setEditing(null);load();}catch(e){setError(e.message);}}
+ async function showQr(id){try{const r=await api.get(`/beneficiaries/${id}/qr`);setQrFor(r.data.qrDataUrl);}catch(e){setError(e.message);}}
+ return <div className="space-y-6 animate-page-in"><div className="hero-panel gradient-border"><div className="cross-crest">✝</div><div><p className="eyebrow">FAMILY · BENEFICIARIES</p><h1 className="font-display text-2xl font-extrabold text-deepblue">المخدومين</h1><p className="text-sm text-ink/60">ملفات إنسانية منظمة، وصور، وQR للحضور.</p></div></div>
+ {birthdays.length>0&&<div className="osrty-card border-gold/50 bg-gold/5"><h2 className="font-display font-semibold text-deepblue mb-2">🎂 أعياد ميلاد قريبة</h2><ul className="text-sm space-y-1">{birthdays.map(b=><li key={b.beneficiary._id}>{b.beneficiary.fullName} — بعد {b.daysUntil} يوم</li>)}</ul></div>}
+ <form onSubmit={handleAdd} className="osrty-card grid sm:grid-cols-2 gap-3"><h2 className="font-display font-semibold sm:col-span-2">إضافة مخدوم</h2><input className="osrty-input" placeholder="الاسم بالكامل" required value={form.fullName} onChange={e=>setForm({...form,fullName:e.target.value})}/><input className="osrty-input" placeholder="الرقم القومي" required value={form.nationalId} onChange={e=>setForm({...form,nationalId:e.target.value})}/><input className="osrty-input" placeholder="رقم الهاتف" required value={form.phone} onChange={e=>setForm({...form,phone:e.target.value})}/><input className="osrty-input" type="date" required value={form.dateOfBirth} onChange={e=>setForm({...form,dateOfBirth:e.target.value})}/><label className="osrty-btn-outline cursor-pointer">إضافة صورة<input type="file" accept="image/*" className="hidden" onChange={e=>handleImage(e.target.files?.[0])}/></label><input className="osrty-input" placeholder="الجامعة" value={form.university} onChange={e=>setForm({...form,university:e.target.value})}/><input className="osrty-input" placeholder="الكلية" value={form.faculty} onChange={e=>setForm({...form,faculty:e.target.value})}/><select className="osrty-input" value={form.gender} onChange={e=>setForm({...form,gender:e.target.value})}><option value="">النوع</option><option value="MALE">ذكر</option><option value="FEMALE">أنثى</option></select>{error&&<p className="text-burgundy text-sm sm:col-span-2">{error}</p>}{warning&&<p className="osrty-alert osrty-alert-success sm:col-span-2">{warning}</p>}<button className="osrty-btn-primary sm:col-span-2" disabled={busy}>{busy?'...':'إضافة المخدوم'}</button></form>
+ {qrFor&&<div className="osrty-card text-center"><img src={qrFor} alt="QR" className="mx-auto w-48 h-48"/><button className="osrty-btn-outline mt-3" onClick={()=>setQrFor(null)}>إغلاق</button></div>}
+ <div className="grid sm:grid-cols-2 gap-4">{list.map(b=><div key={b._id} className="osrty-card lift-on-hover flex justify-between items-center gap-3"><div className="flex items-center gap-3 min-w-0"><div className="w-14 h-14 rounded-full overflow-hidden bg-deepblue text-gold flex items-center justify-center font-display font-bold shrink-0">{b.profileImageUrl?<img src={b.profileImageUrl} alt="" className="w-full h-full object-cover"/>:(b.fullName?.[0]||'?')}</div><div className="min-w-0"><p className="font-display font-semibold truncate">{b.fullName}</p><p className="text-sm text-ink/60 truncate">{b.university||'—'} {b.faculty&&`· ${b.faculty}`}</p></div></div><div className="flex flex-col items-end gap-1"><button className="text-xs text-deepblue hover:underline" onClick={()=>showQr(b._id)}>عرض QR</button><button className="text-xs text-deepblue hover:underline" onClick={()=>{setEditing(b._id);setEditForm({...b,dateOfBirth:(b.dateOfBirth||'').slice(0,10)});}}>تعديل</button></div></div>)}{list.length===0&&<p className="text-ink/50">لا يوجد مخدومين مسجلين بعد.</p>}</div>
+ {editing&&<div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={()=>setEditing(null)}><div className="bg-white rounded-[2rem] p-6 w-full max-w-lg shadow-2xl" onClick={e=>e.stopPropagation()}><p className="eyebrow">BENEFICIARY PROFILE</p><h2 className="font-display text-xl font-bold text-deepblue mb-4">تعديل بيانات المخدوم</h2><label className="osrty-btn-outline cursor-pointer mb-4 inline-block">تغيير الصورة<input type="file" accept="image/*" className="hidden" onChange={e=>editImage(e.target.files?.[0])}/></label><div className="grid sm:grid-cols-2 gap-3">{['fullName','phone','university','faculty','academicYear','profileImageUrl','address','emergencyContact','notes'].map(k=><input key={k} className="osrty-input" placeholder={k} value={editForm[k]||''} onChange={e=>setEditForm({...editForm,[k]:e.target.value})}/>)}<input className="osrty-input" type="date" value={editForm.dateOfBirth||''} onChange={e=>setEditForm({...editForm,dateOfBirth:e.target.value})}/></div><div className="flex gap-2 mt-5"><button className="osrty-btn-primary" onClick={saveEdit}>حفظ</button><button className="osrty-btn-outline" onClick={()=>setEditing(null)}>إلغاء</button></div></div></div>}
+ </div>;
 }

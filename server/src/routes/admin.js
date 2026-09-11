@@ -17,7 +17,7 @@ const Attendance = require('../models/Attendance');
 const BeneficiaryFamilyAssociation = require('../models/BeneficiaryFamilyAssociation');
 const LibraryItem = require('../models/LibraryItem');
 
-const { requireAuth, requireRole } = require('../middleware/auth');
+const { requireAuth, requireRole, requireAdminPermission } = require('../middleware/auth');
 const { logAudit } = require('../middleware/audit');
 const { sendEmail } = require('../utils/email');
 const { newQrToken } = require('../utils/qr');
@@ -176,6 +176,7 @@ router.post('/admin-requests/:id/approve', async (req, res, next) => {
       email: request.email,
       passwordHash: request.passwordHash,
       role: 'ADMIN',
+      adminPermissions: { viewFamilies: true, manageFamilies: true, viewReports: true, viewLibrary: true, moderateLibrary: true, viewAudit: false },
       status: 'ACTIVE',
     });
 
@@ -243,8 +244,48 @@ router.patch('/admins/:id/deactivate', requireRole('SUPER_ADMIN'), async (req, r
   }
 });
 
+
+router.patch('/admins/:id/permissions', requireRole('SUPER_ADMIN'), async (req, res, next) => {
+  try {
+    const admin = await User.findById(req.params.id);
+    if (!admin || admin.role !== 'ADMIN') return res.status(404).json({ errorAr: 'المشرف غير موجود.' });
+    const allowed = ['viewFamilies', 'manageFamilies', 'viewReports', 'viewLibrary', 'moderateLibrary', 'viewAudit'];
+    admin.adminPermissions = admin.adminPermissions || {};
+    for (const key of allowed) if (req.body[key] !== undefined) admin.adminPermissions[key] = Boolean(req.body[key]);
+    await admin.save();
+    await logAudit(req, { action: 'admin.permissions.update', entityType: 'User', entityId: admin._id, metadata: { permissions: admin.adminPermissions } });
+    res.json({ admin });
+  } catch (err) { next(err); }
+});
+
+router.patch('/families/:familyId/users/:userId', requireAdminPermission('manageFamilies'), async (req, res, next) => {
+  try {
+    const user = await User.findOne({ _id: req.params.userId, family: req.params.familyId, role: { $in: ['FAMILY_SECRETARY', 'FAMILY_SERVANT'] } });
+    if (!user) return res.status(404).json({ errorAr: 'المستخدم غير موجود داخل هذه الأسرة.' });
+    const allowed = ['fullName', 'phone', 'email', 'university', 'faculty', 'yearOrGrade', 'roleInFamily', 'profileImageUrl', 'status'];
+    for (const key of allowed) if (req.body[key] !== undefined) user[key] = req.body[key];
+    await user.save();
+    await logAudit(req, { action: 'admin.user.update', entityType: 'User', entityId: user._id, metadata: { familyId: req.params.familyId } });
+    res.json({ user });
+  } catch (err) { next(err); }
+});
+
+router.patch('/families/:familyId/beneficiaries/:beneficiaryId', requireAdminPermission('manageFamilies'), async (req, res, next) => {
+  try {
+    const assoc = await BeneficiaryFamilyAssociation.findOne({ family: req.params.familyId, beneficiary: req.params.beneficiaryId, status: 'ACTIVE' });
+    if (!assoc) return res.status(404).json({ errorAr: 'المخدوم غير موجود داخل هذه الأسرة.' });
+    const beneficiary = await Beneficiary.findById(req.params.beneficiaryId);
+    if (!beneficiary) return res.status(404).json({ errorAr: 'المخدوم غير موجود.' });
+    const allowed = ['fullName', 'phone', 'dateOfBirth', 'university', 'faculty', 'academicYear', 'address', 'gender', 'emergencyContact', 'notes', 'profileImageUrl'];
+    for (const key of allowed) if (req.body[key] !== undefined) beneficiary[key] = req.body[key];
+    await beneficiary.save();
+    await logAudit(req, { action: 'admin.beneficiary.update', entityType: 'Beneficiary', entityId: beneficiary._id, metadata: { familyId: req.params.familyId } });
+    res.json({ beneficiary });
+  } catch (err) { next(err); }
+});
+
 // ---------- FAMILIES (view, cross-family) ----------
-router.get('/families', async (req, res, next) => {
+router.get('/families', requireAdminPermission('viewFamilies'), async (req, res, next) => {
   try {
     const families = await Family.find().sort({ createdAt: -1 }).populate('currentFamilyYear').lean();
     const familyIds = families.map((f) => f._id);
@@ -263,7 +304,7 @@ router.get('/families', async (req, res, next) => {
   }
 });
 
-router.get('/families/:id', async (req, res, next) => {
+router.get('/families/:id', requireAdminPermission('viewFamilies'), async (req, res, next) => {
   try {
     const family = await Family.findById(req.params.id).populate('currentFamilyYear');
     if (!family) return res.status(404).json({ error: 'Family not found.' });
@@ -279,13 +320,13 @@ router.get('/families/:id', async (req, res, next) => {
   }
 });
 
-router.get('/families/:id/overview', async (req, res, next) => {
+router.get('/families/:id/overview', requireAdminPermission('viewFamilies'), async (req, res, next) => {
   try {
     const family = await Family.findById(req.params.id).populate('currentFamilyYear').lean();
     if (!family) return res.status(404).json({ error: 'Family not found.', errorAr: 'الأسرة غير موجودة.' });
 
     const [secretary, servants, associations, years, plans, meetings, attendance, library] = await Promise.all([
-      User.findOne({ family: family._id, role: 'FAMILY_SECRETARY' }).select('fullName email phone status role').lean(),
+      User.findOne({ family: family._id, role: 'FAMILY_SECRETARY' }).select('fullName email phone status role profileImageUrl').lean(),
       User.find({ family: family._id, role: 'FAMILY_SERVANT' }).select('fullName email phone status role roleInFamily university faculty yearOrGrade createdAt').sort({ createdAt: -1 }).lean(),
       BeneficiaryFamilyAssociation.find({ family: family._id, status: 'ACTIVE' }).populate('beneficiary', 'fullName phone university faculty academicYear status').lean(),
       FamilyYear.find({ family: family._id }).sort({ startDate: -1 }).lean(),
@@ -349,7 +390,7 @@ router.post('/recovery-requests/:id/approve', requireRole('SUPER_ADMIN'), async 
 });
 
 // ---------- SYSTEM ANALYTICS ----------
-router.get('/analytics', async (req, res, next) => {
+router.get('/analytics', requireAdminPermission('viewReports'), async (req, res, next) => {
   try {
     const [totalFamilies, activeFamilies, pendingFamilyRequests, totalServants, totalBeneficiaries, pendingAdminRequests] =
       await Promise.all([
@@ -375,7 +416,7 @@ router.get('/analytics', async (req, res, next) => {
 });
 
 // ---------- AUDIT LOG ----------
-router.get('/audit-logs', async (req, res, next) => {
+router.get('/audit-logs', requireAdminPermission('viewAudit'), async (req, res, next) => {
   try {
     const { entityType, action, limit = 100 } = req.query;
     const filter = {};

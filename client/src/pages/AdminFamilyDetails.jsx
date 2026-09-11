@@ -1,53 +1,22 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import api from '../api.js';
-
-function Stat({ label, value }) {
-  return <div className="osrty-card text-center"><div className="text-2xl font-display font-extrabold text-deepblue">{value ?? 0}</div><div className="text-xs text-ink/60 mt-1">{label}</div></div>;
-}
-
-export default function AdminFamilyDetails() {
-  const { id } = useParams();
-  const [data, setData] = useState(null);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    api.get(`/admin/families/${id}/overview`).then((res) => setData(res.data)).catch((err) => setError(err.message));
-  }, [id]);
-
-  if (error) return <p className="text-burgundy">{error}</p>;
-  if (!data) return <p className="text-ink/50">...جاري التحميل</p>;
-
-  const { family, secretary, stats, servants, beneficiaries, plans, meetings, reports, library } = data;
-  return (
-    <div className="space-y-6 animate-fade-in">
-      <div className="flex flex-wrap justify-between items-start gap-3">
-        <div><p className="text-sm text-ink/50">الإدارة ← الأسر</p><h1 className="font-display text-2xl font-bold text-deepblue mt-1">{family.name}</h1><p className="text-ink/60">{family.church}</p></div>
-        <Link to="/admin/families" className="osrty-btn-outline">العودة للأسر</Link>
-      </div>
-
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <Stat label="الخدام النشطون" value={stats.activeServants} />
-        <Stat label="المخدومون" value={stats.activeBeneficiaries} />
-        <Stat label="الخطط" value={stats.plans} />
-        <Stat label="الاجتماعات" value={stats.meetings} />
-      </div>
-
-      <section className="grid lg:grid-cols-2 gap-4">
-        <div className="osrty-card"><h2 className="font-display font-semibold text-deepblue mb-2">أمين الأسرة</h2>{secretary ? <><p className="font-semibold">{secretary.fullName}</p><p className="text-sm text-ink/60">{secretary.email}</p><p className="text-sm text-ink/60">{secretary.phone}</p></> : <p className="text-ink/50">لا يوجد أمين مرتبط.</p>}</div>
-        <div className="osrty-card"><h2 className="font-display font-semibold text-deepblue mb-2">بيانات الخدمة</h2><p className="text-sm">السنة الحالية: {family.currentFamilyYear?.label || '—'}</p><p className="text-sm">الاجتماع: {family.regularMeetingDay || '—'} {family.regularMeetingStartTime || ''}</p><p className="text-sm">المكان: {family.usualLocation || '—'}</p></div>
-      </section>
-
-      <section className="osrty-card overflow-x-auto"><h2 className="font-display font-semibold text-deepblue mb-3">الخدام</h2><table className="w-full text-sm"><thead><tr className="border-b text-right text-ink/50"><th className="py-2">الاسم</th><th>البريد</th><th>الحالة</th><th>الدور</th></tr></thead><tbody>{servants.map((s) => <tr key={s._id} className="border-b border-black/5"><td className="py-2">{s.fullName}</td><td>{s.email}</td><td>{s.status}</td><td>{s.roleInFamily || s.role}</td></tr>)}</tbody></table>{servants.length === 0 && <p className="text-ink/50 py-3">لا يوجد خدام.</p>}</section>
-
-      <section className="osrty-card overflow-x-auto"><h2 className="font-display font-semibold text-deepblue mb-3">المخدومون</h2><table className="w-full text-sm"><thead><tr className="border-b text-right text-ink/50"><th className="py-2">الاسم</th><th>الهاتف</th><th>الجامعة</th><th>الحالة</th></tr></thead><tbody>{beneficiaries.map((b) => <tr key={b._id} className="border-b border-black/5"><td className="py-2">{b.fullName}</td><td>{b.phone}</td><td>{b.university || '—'}</td><td>{b.status || 'ACTIVE'}</td></tr>)}</tbody></table>{beneficiaries.length === 0 && <p className="text-ink/50 py-3">لا يوجد مخدومون.</p>}</section>
-
-      <section className="grid lg:grid-cols-2 gap-4">
-        <div className="osrty-card"><h2 className="font-display font-semibold text-deepblue mb-3">التقارير</h2><div className="grid grid-cols-2 gap-2"><Stat label="الاجتماعات المكتملة" value={reports.completedMeetings} /><Stat label="الحضور المسجل" value={reports.attendanceRecords} /><Stat label="خطط نشطة" value={reports.activePlans} /><Stat label="نسبة الحضور" value={`${Math.round((reports.attendanceRate || 0) * 100)}%`} /></div></div>
-        <div className="osrty-card"><h2 className="font-display font-semibold text-deepblue mb-3">المكتبة</h2><p className="text-2xl font-display font-extrabold text-deepblue">{library.total}</p><p className="text-sm text-ink/60">محتوى مضاف من هذه الأسرة</p><p className="text-sm mt-2">عام: {library.publicCount} · خاص: {library.privateCount}</p></div>
-      </section>
-
-      <section className="osrty-card"><h2 className="font-display font-semibold text-deepblue mb-3">آخر الخطط والاجتماعات</h2><div className="grid lg:grid-cols-2 gap-4"><div><h3 className="font-semibold mb-2">الخطط</h3>{plans.slice(0, 8).map((p) => <div key={p._id} className="py-2 border-b border-black/5"><p className="font-medium">{p.name || p.type}</p><p className="text-xs text-ink/50">{new Date(p.startDate).toLocaleDateString('ar-EG')} → {new Date(p.endDate).toLocaleDateString('ar-EG')}</p></div>)}{plans.length === 0 && <p className="text-sm text-ink/50">لا توجد خطط.</p>}</div><div><h3 className="font-semibold mb-2">الاجتماعات</h3>{meetings.slice(0, 8).map((m) => <div key={m._id} className="py-2 border-b border-black/5"><p className="font-medium">{m.title || 'اجتماع بدون عنوان'}</p><p className="text-xs text-ink/50">{new Date(m.date).toLocaleDateString('ar-EG')} · {m.status}</p></div>)}{meetings.length === 0 && <p className="text-sm text-ink/50">لا توجد اجتماعات.</p>}</div></div></section>
-    </div>
-  );
+function Stat({label,value}){return <div className="osrty-card text-center lift-on-hover"><div className="text-2xl font-display font-extrabold text-deepblue">{value??0}</div><div className="text-xs text-ink/60 mt-1">{label}</div></div>}
+function Avatar({person,size='sm'}){const cls=size==='lg'?'w-16 h-16':'w-11 h-11';return <div className={`${cls} rounded-full overflow-hidden bg-deepblue text-gold flex items-center justify-center font-display font-bold shrink-0 ring-2 ring-gold/20`}>{person?.profileImageUrl?<img src={person.profileImageUrl} alt="" className="w-full h-full object-cover"/>:(person?.fullName?.[0]||'?')}</div>}
+export default function AdminFamilyDetails(){
+ const {id}=useParams(); const [data,setData]=useState(null); const [error,setError]=useState(''); const [editing,setEditing]=useState(null); const [form,setForm]=useState({}); const [saved,setSaved]=useState('');
+ const load=()=>api.get(`/admin/families/${id}/overview`).then(r=>setData(r.data)).catch(e=>setError(e.message)); useEffect(load,[id]);
+ function startEdit(kind,item){setEditing({kind,id:item._id});setForm({...item,dateOfBirth:item.dateOfBirth?.slice?.(0,10)||item.dateOfBirth||''});setSaved('');}
+ async function saveEdit(){try{if(editing.kind==='user') await api.patch(`/admin/families/${id}/users/${editing.id}`,form); else await api.patch(`/admin/families/${id}/beneficiaries/${editing.id}`,form); setSaved('تم حفظ البيانات.'); setEditing(null); load();}catch(e){setError(e.message);}}
+ if(error)return <p className="osrty-alert osrty-alert-error">{error}</p>; if(!data)return <p className="text-ink/50">...جاري التحميل</p>;
+ const {family,secretary,stats,servants,beneficiaries,plans,meetings,reports,library}=data;
+ return <div className="space-y-6 animate-page-in"><div className="hero-panel gradient-border"><div className="cross-crest">✝</div><div><p className="eyebrow">ADMIN · FAMILY CONTROL</p><h1 className="font-display text-2xl font-extrabold text-deepblue">{family.name}</h1><p className="text-sm text-ink/60 mt-1">{family.church} · ملف أسرة متكامل</p></div><Link to="/admin/families" className="osrty-btn-outline mr-auto">الأسر</Link></div>{saved&&<p className="osrty-alert osrty-alert-success">{saved}</p>}
+ <div className="grid grid-cols-2 sm:grid-cols-4 gap-3"><Stat label="الخدام النشطون" value={stats.activeServants}/><Stat label="المخدومون" value={stats.activeBeneficiaries}/><Stat label="الخطط" value={stats.plans}/><Stat label="الاجتماعات" value={stats.meetings}/></div>
+ <section className="osrty-card"><div className="flex items-center justify-between gap-3 mb-4"><div><p className="eyebrow">LEADERSHIP</p><h2 className="font-display font-bold text-deepblue">قيادة الأسرة</h2></div>{secretary&&<button className="osrty-btn-outline text-sm" onClick={()=>startEdit('user',secretary)}>تعديل بيانات الأمين</button>}</div>{secretary?<div className="flex items-center gap-4"><Avatar person={secretary} size="lg"/><div><p className="font-display font-bold">{secretary.fullName}</p><p className="text-sm text-ink/60">{secretary.email}</p><p className="text-sm text-ink/60">{secretary.phone}</p></div></div>:<p className="text-ink/50">لا يوجد أمين مرتبط.</p>}</section>
+ <section className="osrty-card"><div className="flex items-center justify-between mb-4"><h2 className="font-display font-bold text-deepblue">الخدام</h2><span className="text-xs text-ink/50">الإدارة تستطيع تعديل بياناتهم</span></div><div className="grid md:grid-cols-2 gap-3">{servants.map(s=><div key={s._id} className="rounded-2xl border border-black/5 p-4 flex items-center gap-3"><Avatar person={s}/><div className="min-w-0 flex-1"><p className="font-semibold truncate">{s.fullName}</p><p className="text-xs text-ink/55 truncate">{s.email} · {s.roleInFamily||'خادم'}</p><p className="text-xs text-ink/45 mt-1">{s.status}</p></div><Link className="text-xs text-deepblue hover:underline" to={`/secretary/servants/${s._id}`}>بروفايل</Link><button className="text-xs text-deepblue hover:underline" onClick={()=>startEdit('user',s)}>تعديل</button></div>)}</div>{servants.length===0&&<p className="text-ink/50">لا يوجد خدام.</p>}</section>
+ <section className="osrty-card"><div className="flex items-center justify-between mb-4"><h2 className="font-display font-bold text-deepblue">المخدومون</h2><span className="text-xs text-ink/50">إدارة بيانات الأسرة</span></div><div className="grid md:grid-cols-2 gap-3">{beneficiaries.map(b=><div key={b._id} className="rounded-2xl border border-black/5 p-4 flex items-center gap-3"><Avatar person={b}/><div className="min-w-0 flex-1"><p className="font-semibold truncate">{b.fullName}</p><p className="text-xs text-ink/55 truncate">{b.phone} · {b.university||'—'}</p></div><button className="text-xs text-deepblue hover:underline" onClick={()=>startEdit('beneficiary',b)}>تعديل</button></div>)}</div>{beneficiaries.length===0&&<p className="text-ink/50">لا يوجد مخدومون.</p>}</section>
+ <section className="grid lg:grid-cols-2 gap-4"><div className="osrty-card"><h2 className="font-display font-bold text-deepblue mb-3">التقارير</h2><div className="grid grid-cols-2 gap-2"><Stat label="اجتماعات مكتملة" value={reports.completedMeetings}/><Stat label="سجلات الحضور" value={reports.attendanceRecords}/><Stat label="خطط نشطة" value={reports.activePlans}/><Stat label="نسبة الحضور" value={`${Math.round((reports.attendanceRate||0)*100)}%`}/></div></div><div className="osrty-card"><h2 className="font-display font-bold text-deepblue mb-3">المكتبة</h2><p className="text-3xl font-display font-extrabold text-deepblue">{library.total}</p><p className="text-sm text-ink/60">محتوى من الأسرة · عام {library.publicCount} · خاص {library.privateCount}</p></div></section>
+ <section className="osrty-card"><h2 className="font-display font-bold text-deepblue mb-3">الخطط والاجتماعات</h2><div className="grid lg:grid-cols-2 gap-5"><div><h3 className="font-semibold mb-2">الخطط</h3>{plans.slice(0,10).map(p=><div key={p._id} className="py-2 border-b border-black/5"><p className="font-medium">{p.name||p.type}</p><p className="text-xs text-ink/50">{new Date(p.startDate).toLocaleDateString('ar-EG')} → {new Date(p.endDate).toLocaleDateString('ar-EG')}</p></div>)}</div><div><h3 className="font-semibold mb-2">الاجتماعات</h3>{meetings.slice(0,10).map(m=><div key={m._id} className="py-2 border-b border-black/5"><p className="font-medium">{m.title||'اجتماع بدون عنوان'}</p><p className="text-xs text-ink/50">{new Date(m.date).toLocaleDateString('ar-EG')} · {m.status}</p></div>)}</div></div></section>
+ {editing&&<div className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={()=>setEditing(null)}><div className="bg-white rounded-[2rem] p-6 w-full max-w-lg shadow-2xl" onClick={e=>e.stopPropagation()}><p className="eyebrow">EDIT RECORD</p><h2 className="font-display text-xl font-bold text-deepblue mb-4">تعديل البيانات</h2><div className="grid sm:grid-cols-2 gap-3">{['fullName','phone','email','university','faculty','yearOrGrade','roleInFamily','profileImageUrl'].filter(k=>form[k]!==undefined || k==='profileImageUrl').map(k=><input key={k} className="osrty-input" placeholder={k} value={form[k]||''} onChange={e=>setForm({...form,[k]:e.target.value})}/>)}</div>{editing.kind==='beneficiary'&&<input className="osrty-input mt-3" placeholder="تاريخ الميلاد" type="date" value={form.dateOfBirth||''} onChange={e=>setForm({...form,dateOfBirth:e.target.value})}/>}<div className="flex gap-2 mt-5"><button className="osrty-btn-primary" onClick={saveEdit}>حفظ</button><button className="osrty-btn-outline" onClick={()=>setEditing(null)}>إلغاء</button></div></div></div>}
+ </div>;
 }

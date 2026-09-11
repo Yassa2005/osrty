@@ -84,6 +84,25 @@ router.get('/:id/profile', async (req, res, next) => {
   }
 });
 
+
+router.patch('/:id', async (req, res, next) => {
+  try {
+    const servant = await User.findOne({ _id: req.params.id, role: 'FAMILY_SERVANT' });
+    if (!servant) return res.status(404).json({ errorAr: 'الخادم غير موجود.' });
+    const isSelf = String(servant._id) === String(req.user._id);
+    const isOwnSecretary = req.user.role === 'FAMILY_SECRETARY' && String(servant.family) === String(req.user.family);
+    const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
+    if (!isSelf && !isOwnSecretary && !isAdmin) return res.status(403).json({ errorAr: 'لا تملك صلاحية تعديل هذا الخادم.' });
+    const allowed = isSelf && !isOwnSecretary && !isAdmin
+      ? ['phone', 'university', 'faculty', 'yearOrGrade', 'profileImageUrl']
+      : ['fullName', 'phone', 'email', 'university', 'faculty', 'yearOrGrade', 'roleInFamily', 'profileImageUrl', 'status'];
+    for (const key of allowed) if (req.body[key] !== undefined) servant[key] = req.body[key];
+    await servant.save();
+    await logAudit(req, { action: 'servant.update', entityType: 'User', entityId: servant._id });
+    res.json({ servant });
+  } catch (err) { next(err); }
+});
+
 // Add a servant - Secretary only, within their own family.
 router.post('/', requireRole('FAMILY_SECRETARY'), async (req, res, next) => {
   try {

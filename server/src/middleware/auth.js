@@ -29,20 +29,23 @@ async function requireAuth(req, res, next) {
 // SUPER_ADMIN can always do anything an ADMIN can (rule #34 in spec).
 function requireRole(...roles) {
   return (req, res, next) => {
-    if (!req.user) {
-      return res.status(401).json({ error: 'Not authenticated.' });
-    }
+    if (!req.user) return res.status(401).json({ error: 'Not authenticated.' });
     const effectiveRoles = new Set(roles);
     if (effectiveRoles.has('ADMIN')) effectiveRoles.add('SUPER_ADMIN');
-    if (effectiveRoles.has('FAMILY_SERVANT')) effectiveRoles.add('FAMILY_SECRETARY');
-
     if (!effectiveRoles.has(req.user.role)) {
-      return res.status(403).json({
-        error: 'You do not have permission to perform this action.',
-        errorAr: 'لا تملك الصلاحية لتنفيذ هذا الإجراء.',
-      });
+      return res.status(403).json({ error: 'You do not have permission to perform this action.', errorAr: 'لا تملك الصلاحية لتنفيذ هذا الإجراء.' });
     }
     next();
+  };
+}
+
+function requireAdminPermission(permission) {
+  return (req, res, next) => {
+    if (req.user?.role === 'SUPER_ADMIN') return next();
+    if (req.user?.role !== 'ADMIN') return res.status(403).json({ errorAr: 'هذه الصلاحية متاحة للإدارة فقط.' });
+    const permissions = req.user.adminPermissions || {};
+    if (permissions[permission] !== false) return next();
+    return res.status(403).json({ error: 'This admin permission is disabled.', errorAr: 'هذه الصلاحية غير مفعلة لهذا المشرف.' });
   };
 }
 
@@ -63,4 +66,4 @@ function requireSameFamily(getFamilyId) {
   };
 }
 
-module.exports = { requireAuth, requireRole, requireSameFamily };
+module.exports = { requireAuth, requireRole, requireAdminPermission, requireSameFamily };

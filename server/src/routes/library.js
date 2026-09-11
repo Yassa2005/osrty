@@ -1,7 +1,7 @@
 const express = require('express');
 const LibraryItem = require('../models/LibraryItem');
 const Family = require('../models/Family');
-const { requireAuth, requireRole } = require('../middleware/auth');
+const { requireAuth, requireRole, requireAdminPermission } = require('../middleware/auth');
 const { logAudit } = require('../middleware/audit');
 
 const router = express.Router();
@@ -111,7 +111,7 @@ router.patch('/:id', requireRole('FAMILY_SECRETARY', 'ADMIN'), async (req, res, 
   }
 });
 
-router.delete('/:id', requireRole('ADMIN'), async (req, res, next) => {
+router.delete('/:id', requireRole('ADMIN'), requireAdminPermission('moderateLibrary'), async (req, res, next) => {
   try {
     const item = await LibraryItem.findByIdAndUpdate(req.params.id, { status: 'ARCHIVED' }, { new: true });
     if (!item) return res.status(404).json({ error: 'Not found.', errorAr: 'المحتوى غير موجود.' });
@@ -122,7 +122,7 @@ router.delete('/:id', requireRole('ADMIN'), async (req, res, next) => {
   }
 });
 
-router.patch('/:id/archive', requireRole('ADMIN'), async (req, res, next) => {
+router.patch('/:id/archive', requireRole('ADMIN'), requireAdminPermission('moderateLibrary'), async (req, res, next) => {
   try {
     const item = await LibraryItem.findByIdAndUpdate(req.params.id, { status: 'ARCHIVED' }, { new: true });
     if (!item) return res.status(404).json({ error: 'Not found.' });

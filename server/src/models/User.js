@@ -14,6 +14,15 @@ const userSchema = new mongoose.Schema(
 
     role: { type: String, enum: ROLES, required: true },
 
+    adminPermissions: {
+      viewFamilies: { type: Boolean, default: true },
+      manageFamilies: { type: Boolean, default: true },
+      viewReports: { type: Boolean, default: true },
+      viewLibrary: { type: Boolean, default: true },
+      moderateLibrary: { type: Boolean, default: true },
+      viewAudit: { type: Boolean, default: false },
+    },
+
     // Only meaningful for FAMILY_SECRETARY / FAMILY_SERVANT
     family: { type: mongoose.Schema.Types.ObjectId, ref: 'Family', default: null },
     university: { type: String },

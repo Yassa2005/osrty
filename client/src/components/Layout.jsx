@@ -15,16 +15,16 @@ function useNavItems(t) {
   return {
     SUPER_ADMIN: [
       { to: '/admin', label: t('dashboard') },
-      { to: '/admin/families', label: t('families') },
-      { to: '/admin/library', label: t('library') },
-      { to: '/admin/reports', label: t('reports') },
+      { to: '/admin/families', label: t('families'), permission: 'viewFamilies' },
+      { to: '/admin/library', label: t('library'), permission: 'viewLibrary' },
+      { to: '/admin/reports', label: t('reports'), permission: 'viewReports' },
       { to: '/admin/audit', label: t('auditLog') },
       { to: '/admin/admins', label: t('admins') },
       { to: '/admin/recovery', label: t('recovery') },
     ],
     ADMIN: [
       { to: '/admin', label: t('dashboard') },
-      { to: '/admin/families', label: t('families') },
+      { to: '/admin/families', label: t('families'), permission: 'viewFamilies' },
       { to: '/admin/library', label: t('library') },
       { to: '/admin/reports', label: t('reports') },
     ],
@@ -66,7 +66,7 @@ export default function Layout({ children }) {
   const [menuOpen, setMenuOpen] = useState(false);
 
   const NAV_BY_ROLE = useNavItems(t);
-  const items = user ? NAV_BY_ROLE[user.role] || [] : [];
+  const items = user ? (NAV_BY_ROLE[user.role] || []).filter(item => user.role !== 'ADMIN' || !item.permission || user.adminPermissions?.[item.permission] !== false) : [];
 
   return (
     <div className="min-h-screen bg-cream">
@@ -90,8 +90,8 @@ export default function Layout({ children }) {
           {user && (
             <div className="flex items-center gap-1">
               <NotificationBell />
-              <Link to="/profile" className="p-2 rounded-full hover:bg-white/10 transition-colors hidden sm:block" aria-label="Profile">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <Link to="/profile" className="p-2 rounded-full hover:bg-white/10 transition-colors hidden sm:flex items-center gap-2" aria-label="Profile">
+                {user.profileImageUrl ? <img src={user.profileImageUrl} alt="" className="w-7 h-7 rounded-full object-cover ring-1 ring-gold/50" /> : null}<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <circle cx="12" cy="8" r="4" />
                   <path d="M4 21c1.5-4 5-6 8-6s6.5 2 8 6" />
                 </svg>

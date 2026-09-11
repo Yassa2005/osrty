@@ -28,6 +28,23 @@ router.get('/', async (req, res, next) => {
   }
 });
 
+
+router.patch('/:id', async (req, res, next) => {
+  try {
+    const beneficiary = await Beneficiary.findById(req.params.id);
+    if (!beneficiary) return res.status(404).json({ errorAr: 'المخدوم غير موجود.' });
+    const isAdmin = req.user.role === 'ADMIN' || req.user.role === 'SUPER_ADMIN';
+    const familyId = req.user.family;
+    const ownAssoc = familyId ? await BeneficiaryFamilyAssociation.exists({ family: familyId, beneficiary: beneficiary._id, status: 'ACTIVE' }) : false;
+    if (!isAdmin && !ownAssoc) return res.status(403).json({ errorAr: 'لا تملك صلاحية تعديل هذا المخدوم.' });
+    const allowed = ['fullName','phone','dateOfBirth','university','faculty','academicYear','address','gender','emergencyContact','notes','profileImageUrl'];
+    for (const key of allowed) if (req.body[key] !== undefined) beneficiary[key] = req.body[key];
+    await beneficiary.save();
+    await logAudit(req, { action: 'beneficiary.update', entityType: 'Beneficiary', entityId: beneficiary._id });
+    res.json({ beneficiary });
+  } catch (err) { next(err); }
+});
+
 // Add / associate a beneficiary. If the national ID already exists globally,
 // we associate the EXISTING identity with this family instead of creating a duplicate.
 router.post('/', requireRole('FAMILY_SERVANT'), async (req, res, next) => {

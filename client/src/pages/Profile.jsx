@@ -3,6 +3,12 @@ import { useAuth } from '../context/AuthContext.jsx';
 import { useLanguage } from '../context/LanguageContext.jsx';
 import api from '../api.js';
 
+function resizeImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => { const img = new Image(); img.onload = () => { const max = 720; const scale = Math.min(1, max / Math.max(img.width, img.height)); const c = document.createElement('canvas'); c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); resolve(c.toDataURL('image/jpeg', .82)); }; img.onerror = reject; img.src = reader.result; }; reader.onerror = reject; reader.readAsDataURL(file); });
+}
+
 const ROLE_LABEL = {
   SUPER_ADMIN: 'Super Admin · مشرف عام',
   ADMIN: 'Admin · إدارة',
@@ -30,6 +36,8 @@ export default function Profile() {
   const [pwForm, setPwForm] = useState({ currentPassword: '', newPassword: '' });
   const [pwMsg, setPwMsg] = useState('');
   const [pwError, setPwError] = useState('');
+
+  async function handleImage(file) { if (!file) return; try { const image = await resizeImage(file); setForm((x) => ({ ...x, profileImageUrl: image })); } catch { setError('تعذر تجهيز الصورة.'); } }
 
   async function handleSaveProfile(e) {
     e.preventDefault();
@@ -77,9 +85,7 @@ export default function Profile() {
 
       <div className="osrty-card">
         <div className="flex items-center gap-4">
-          <div className="w-16 h-16 rounded-full bg-deepblue text-gold flex items-center justify-center font-display text-2xl font-bold shrink-0">
-            {user.fullName?.[0] || '?'}
-          </div>
+          <div className="relative shrink-0"><div className="w-20 h-20 rounded-full overflow-hidden bg-deepblue text-gold flex items-center justify-center font-display text-2xl font-bold ring-4 ring-gold/20">{user.profileImageUrl ? <img src={user.profileImageUrl} alt="" className="w-full h-full object-cover" /> : (user.fullName?.[0] || '?')}</div></div>
           <div>
             <p className="font-display font-semibold text-lg">{user.fullName}</p>
             <p className="text-sm text-ink/60">{ROLE_LABEL[user.role]}</p>
@@ -89,6 +95,7 @@ export default function Profile() {
       </div>
 
       <form onSubmit={handleSaveProfile} className="osrty-card space-y-3">
+        <div className="flex items-center gap-3"><label className="osrty-btn-outline cursor-pointer text-sm">تغيير الصورة<input type="file" accept="image/*" className="hidden" onChange={e=>handleImage(e.target.files?.[0])}/></label><span className="text-xs text-ink/50">الصورة شخصية وتُضغط تلقائيًا</span></div>
         <h2 className="font-display font-semibold text-deepblue">بيانات التواصل</h2>
         <div className="grid sm:grid-cols-2 gap-3">
           <div>
