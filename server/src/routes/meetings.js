@@ -31,7 +31,7 @@ router.get('/', async (req, res, next) => {
   }
 });
 
-router.get('/next', requireRole('FAMILY_SERVANT'), async (req, res, next) => {
+router.get('/next', requireRole('FAMILY_SERVANT', 'FAMILY_SECRETARY'), async (req, res, next) => {
   try {
     const meeting = await Meeting.findOne({ family: req.user.family, date: { $gte: new Date() }, status: 'SCHEDULED' })
       .sort({ date: 1 })

@@ -9,7 +9,7 @@ const { requireAuth, requireRole } = require('../middleware/auth');
 const { logAudit } = require('../middleware/audit');
 
 const router = express.Router();
-router.use(requireAuth, requireRole('FAMILY_SERVANT'));
+router.use(requireAuth, requireRole('FAMILY_SERVANT', 'FAMILY_SECRETARY'));
 
 router.get('/mine', async (req, res, next) => {
   try {
